@@ -1,0 +1,98 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_call:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  unit:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: pnpm/action-setup@b906affcce14559ad1aafd4ab0e942779e9f58b1 # v4
+        with:
+          version: 12.30.1
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: 24
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm typecheck
+      - run: pnpm test
+      - run: pnpm test:pty
+      - run: pnpm test:package
+      - run: node scripts/verify-compose.mjs
+
+  e2e:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        stack:
+          - nest
+          - nest-postgres
+          - fastify
+          - fastify-sqlite
+          - laravel
+          - symfony
+          - fastapi
+          - fastapi-sqlite
+          - django
+          - django-postgres
+          - react
+          - vue
+          - angular
+          - next
+          - nuxt
+          - react-standard
+          - react-shadcn
+          - next-shadcn
+          - monorepo-shadcn
+          - cli-ts
+          - lib-python
+          - docs
+          - cli-go
+          - cli-rust
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: pnpm/action-setup@b906affcce14559ad1aafd4ab0e942779e9f58b1 # v4
+        with:
+          version: 12.30.1
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: 24
+          cache: pnpm
+      - name: Setup PHP
+        if: matrix.stack == 'laravel' || matrix.stack == 'symfony'
+        uses: shivammathur/setup-php@c91f2a269170e088f7ac26baf75b2ed61772ce8a # v2
+        with:
+          php-version: '8.3'
+          tools: composer
+      - name: Setup uv
+        if: matrix.stack == 'fastapi' || matrix.stack == 'django' || matrix.stack == 'lib-python'
+        uses: astral-sh/setup-uv@d0cc045d04ccac9d8b7881df0226f9e82c39688e # v6
+      - name: Setup Go
+        if: matrix.stack == 'cli-go'
+        uses: actions/setup-go@40f1582b2485089dde7abd97c1529aa768e1baff # v5
+        with:
+          go-version: stable
+      - name: Setup Rust
+        if: matrix.stack == 'cli-rust'
+        uses: dtolnay/rust-toolchain@e3de266d830a87de7ef0d2a8fd0427848d6e58f1 # stable
+        with:
+          toolchain: stable
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm test:e2e
+        env:
+          BOTA_E2E_STACK: ${{ matrix.stack }}
+          BOTA_E2E_REQUIRE: '1'

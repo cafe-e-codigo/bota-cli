@@ -1,0 +1,56 @@
+{
+  "name": "bota-cli",
+  "version": "0.1.0",
+  "packageManager": "pnpm@12.30.1",
+  "type": "module",
+  "description": "BOTA — Bootstrap Orientado a Templates e Agentes",
+  "license": "AGPL-3.0-only",
+  "author": "José A. Feitoza <jose.midtec@gmail.com>",
+  "homepage": "https://github.com/cafe-e-codigo/bota-cli#readme",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/cafe-e-codigo/bota-cli.git"
+  },
+  "bugs": {
+    "url": "https://github.com/cafe-e-codigo/bota-cli/issues"
+  },
+  "keywords": [
+    "bota",
+    "bootstrap",
+    "scaffold",
+    "cli",
+    "templates",
+    "agents"
+  ],
+  "publishConfig": {
+    "access": "public",
+    "provenance": true
+  },
+  "bin": {
+    "bota": "dist/src/cli.js"
+  },
+  "files": [
+    "dist/src",
+    "templates",
+    "README.md",
+    "LICENSE",
+    "THIRD-PARTY-NOTICES.md"
+  ],
+  "scripts": {
+    "build": "tsc -p tsconfig.json",
+    "typecheck": "tsc -p tsconfig.json --noEmit",
+    "test": "tsc -p tsconfig.json && node --test dist/tests/*.test.js",
+    "dev": "tsc -p tsconfig.json && node dist/src/cli.js",
+    "prepack": "pnpm build",
+    "test:pty": "pnpm build && python3 tests/pty/smoke.py",
+    "test:package": "node scripts/verify-package.mjs",
+    "test:e2e": "pnpm build && BOTA_E2E=1 node --test dist/tests/e2e.test.js"
+  },
+  "engines": {
+    "node": ">=22.5"
+  },
+  "devDependencies": {
+    "@types/node": "^26.6.12",
+    "typescript": "^7.1.2"
+  }
+}
