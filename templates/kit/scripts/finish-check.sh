@@ -18,6 +18,20 @@ block() {
   exit 1
 }
 
+cleanup_registered_resources() {
+  rc=$?
+  trap - EXIT
+  cleanup_script="$ROOT/.bota/kit/scripts/test-resources.sh"
+  if [ -f "$cleanup_script" ] && [ -f "$ROOT/.bota/tmp/test-resources.tsv" ]; then
+    log "limpeza de recursos de teste"
+    if ! sh "$cleanup_script" cleanup; then
+      log "AVISO: recursos de teste ainda pendentes; veja as mensagens de limpeza acima"
+    fi
+  fi
+  exit "$rc"
+}
+trap cleanup_registered_resources EXIT
+
 run_step() {
   label=$1
   shift

@@ -15,7 +15,8 @@ O finish check executa, quando aplicáveis:
 - Rust (`cargo fmt --check`, `cargo clippy`, `cargo test`, `cargo build`);
 - Python (`ruff`, `manage.py check`/import FastAPI, `pytest`);
 - PHP (`composer validate`, `artisan test`, `phpunit`);
-- `.bota/finish-check.local.sh`, se existir, para checks do projeto.
+- `.bota/finish-check.local.sh`, se existir, para checks do projeto;
+- limpeza dos recursos de teste registrados em `.bota/tmp/test-resources.tsv` via `.bota/kit/scripts/test-resources.sh cleanup`, executada ao final mesmo quando alguma etapa falha, apenas avisando sem bloquear o resultado original.
 
 ## Commits
 

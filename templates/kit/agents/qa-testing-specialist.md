@@ -33,6 +33,9 @@ Apply the [test-suite audit](knowledge/skills/frameworks/framework-testing/refer
    - For persisted data and import/export flows, apply the [qa-engineer](knowledge/skills/roles/qa-engineer/SKILL.md) invariant-coverage guidance and verify both immediate interface feedback and rejection at the authoritative write boundary.
 4. **Multi-Framework Automation**:
    - Implement functional, unit and integration tests using the frameworks appropriate to the ecosystem (Pytest, Unittest, Jest, Vitest, Mocha, Criterion, Playwright).
+5. **Test Hygiene and Resource Teardown**:
+   - Ensure every test registers resources it creates (processes, ports, containers, volumes, networks, temporary files or directories) through `.bota/kit/scripts/test-resources.sh` and removes them on teardown, including when the test fails.
+   - Never leave background servers, listeners or containers behind after a run; the finish-check cleans registered leftovers and warns about them.
 
 When acting, follow the guidelines in the associated skills: [framework-testing](knowledge/skills/frameworks/framework-testing/SKILL.md), [mutation-fuzzing-testing](knowledge/skills/frameworks/mutation-fuzzing-testing/SKILL.md), [qa-engineer](knowledge/skills/roles/qa-engineer/SKILL.md) and [clean-code-reusability](knowledge/skills/engineering/practices/clean-code-reusability/SKILL.md).
 

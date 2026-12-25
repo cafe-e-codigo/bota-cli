@@ -128,3 +128,42 @@ test('finish-check bloqueia quando um check de projeto falha', () => {
     fs.rmSync(root, { recursive: true, force: true });
   }
 });
+
+test('finish-check limpa recursos registrados mesmo após falha e avisa', () => {
+  const { root, finishScript, fakeBota } = makeProjectWithFinishScript();
+  try {
+    const resourcesScript = copyScript(
+      'test-resources.sh',
+      path.join(root, '.bota', 'kit', 'scripts'),
+    );
+    const leftover = path.join(root, 'leftover.tmp');
+    fs.writeFileSync(leftover, 'temporário');
+    const register = spawnSync(
+      'sh',
+      [resourcesScript, 'register-file', leftover, 'fixture'],
+      { cwd: root, encoding: 'utf8' },
+    );
+    assert.equal(register.status, 0, register.stderr);
+
+    const localHook = path.join(root, '.bota', 'finish-check.local.sh');
+    fs.writeFileSync(localHook, '#!/bin/sh\nexit 42\n');
+    fs.chmodSync(localHook, 0o755);
+
+    const result = spawnSync('sh', [finishScript], {
+      cwd: root,
+      encoding: 'utf8',
+      env: { ...process.env, BOTA_BIN: fakeBota },
+    });
+    assert.notEqual(result.status, 0);
+    assert.match(result.stdout + result.stderr, /BLOQUEADO/);
+    assert.match(result.stdout, /limpeza de recursos de teste/);
+    assert.match(result.stdout, /limpo: file /);
+    assert.equal(fs.existsSync(leftover), false);
+    assert.equal(
+      fs.existsSync(path.join(root, '.bota', 'tmp', 'test-resources.tsv')),
+      false,
+    );
+  } finally {
+    fs.rmSync(root, { recursive: true, force: true });
+  }
+});
