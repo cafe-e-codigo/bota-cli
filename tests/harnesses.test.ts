@@ -62,11 +62,13 @@ test('renderHarnesses gera arquivos reais por adaptador e manifesto', () => {
 
     assert.ok(written.includes('CLAUDE.md'));
     assert.ok(written.includes('.opencode/skills/planning-mode'));
+    assert.ok(written.includes('.opencode/agents/software-architect.md'));
     assert.ok(written.includes('.opencode/commands/plan.md'));
     assert.ok(written.includes('.claude/skills/planning-mode'));
     assert.ok(written.includes('.claude/agents/software-architect.md'));
     assert.ok(written.includes('.claude/commands/plan.md'));
     assert.ok(written.includes('.agents/skills/planning-mode'));
+    assert.ok(written.includes('.agents/agents/software-architect.md'));
     assert.ok(written.includes('.agents/rules/bota-core.md'));
     assert.ok(written.includes('.bota/harnesses.json'));
 
@@ -80,6 +82,24 @@ test('renderHarnesses gera arquivos reais por adaptador e manifesto', () => {
     assert.match(claudeAgent, /name: software-architect/);
     assert.doesNotMatch(claudeAgent, /category:/);
     assert.doesNotMatch(claudeAgent, /skills:/);
+
+    const opencodeAgent = fs.readFileSync(
+      path.join(dir, '.opencode', 'agents', 'software-architect.md'),
+      'utf8',
+    );
+    assert.match(opencodeAgent, /name: software-architect/);
+    assert.match(opencodeAgent, /mode: subagent/);
+    assert.match(opencodeAgent, /description: ".*Arquitetura.*"/);
+    assert.match(opencodeAgent, /# Software Architect/);
+
+    const antigravityAgent = fs.readFileSync(
+      path.join(dir, '.agents', 'agents', 'software-architect.md'),
+      'utf8',
+    );
+    assert.match(antigravityAgent, /name: software-architect/);
+    assert.match(antigravityAgent, /subagent: true/);
+    assert.match(antigravityAgent, /mainAgent: false/);
+    assert.match(antigravityAgent, /# Software Architect/);
 
     const opencodeSkillLink = path.join(dir, '.opencode', 'skills', 'planning-mode');
     const stat = fs.lstatSync(opencodeSkillLink);
@@ -99,6 +119,10 @@ test('renderHarnesses gera arquivos reais por adaptador e manifesto', () => {
     const deepcode = manifest.harnesses.find((entry) => entry.id === 'deepcode');
     assert.equal(deepcode?.fallback, true);
     assert.ok(deepcode?.outputs.includes('.agents/skills'));
+    const opencode = manifest.harnesses.find((entry) => entry.id === 'opencode');
+    assert.ok(opencode?.outputs.includes('.opencode/agents'));
+    const antigravity = manifest.harnesses.find((entry) => entry.id === 'antigravity');
+    assert.ok(antigravity?.outputs.includes('.agents/agents'));
   } finally {
     fs.rmSync(dir, { recursive: true, force: true });
   }

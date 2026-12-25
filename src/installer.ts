@@ -1,15 +1,10 @@
 import { spawnSync } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
-import { fileURLToPath } from 'node:url';
-import {
-  getProjectType,
-  parseStackKey,
-  stackLabelFor,
-  stylingLabelFor,
-  uiLibraryLabelFor,
-} from './catalog.js';
+import { renderAgentsMd } from './agents.js';
+import { parseStackKey, stackLabelFor } from './catalog.js';
 import { configureArchitecture } from './architecture.js';
+import { writeKitDirectory } from './kit.js';
 import {
   prepareMonorepoWorkspace,
   renderProjectExtras,
@@ -69,19 +64,6 @@ export class PreflightError extends Error {
     this.name = 'PreflightError';
   }
 }
-
-const MODULE_DIR = path.dirname(fileURLToPath(import.meta.url));
-const REPO_ROOT = path.resolve(MODULE_DIR, '..', '..');
-const AGENTS_TEMPLATE = path.join(REPO_ROOT, 'templates', 'base', 'AGENTS.md');
-const KIT_TEMPLATE = path.join(REPO_ROOT, 'templates', 'kit');
-const KIT_SHARED_DIRS = [
-  'guardrails',
-  'roles',
-  'guidelines',
-  'workflows',
-  'commands',
-  'licenses',
-];
 
 export function validateProjectName(name: string): void {
   if (!/^[A-Za-z0-9][A-Za-z0-9._-]*$/.test(name) || name === '.' || name === '..') {
@@ -153,42 +135,6 @@ export function matchesPattern(rootDir: string, pattern: string): boolean {
     .some((entry) => regex.test(entry));
 }
 
-function copyKit(projectDir: string, components: SelectedComponents): void {
-  const kitDest = path.join(projectDir, '.bota', 'kit');
-  fs.mkdirSync(kitDest, { recursive: true });
-
-  const catalogSource = path.join(KIT_TEMPLATE, 'catalog.json');
-  if (fs.existsSync(catalogSource)) {
-    fs.copyFileSync(catalogSource, path.join(kitDest, 'catalog.json'));
-  }
-
-  for (const dir of KIT_SHARED_DIRS) {
-    const source = path.join(KIT_TEMPLATE, dir);
-    if (!fs.existsSync(source)) {
-      throw new Error(`Diretório canônico ausente no kit: ${dir}`);
-    }
-    fs.cpSync(source, path.join(kitDest, dir), { recursive: true });
-  }
-
-  fs.mkdirSync(path.join(kitDest, 'skills'), { recursive: true });
-  for (const skill of components.skills) {
-    const source = path.join(KIT_TEMPLATE, 'skills', skill);
-    if (!fs.existsSync(source)) {
-      throw new Error(`Skill canônica ausente no kit: ${skill}`);
-    }
-    fs.cpSync(source, path.join(kitDest, 'skills', skill), { recursive: true });
-  }
-
-  fs.mkdirSync(path.join(kitDest, 'agents'), { recursive: true });
-  for (const agent of components.agents) {
-    const source = path.join(KIT_TEMPLATE, 'agents', `${agent}.md`);
-    if (!fs.existsSync(source)) {
-      throw new Error(`Agente canônico ausente no kit: ${agent}`);
-    }
-    fs.copyFileSync(source, path.join(kitDest, 'agents', `${agent}.md`));
-  }
-}
-
 function writeOverlay(
   projectDir: string,
   config: ProjectConfig,
@@ -200,19 +146,15 @@ function writeOverlay(
   components: SelectedComponents,
   now: Date,
 ): void {
-  const template = fs.readFileSync(AGENTS_TEMPLATE, 'utf8');
-  const replacements: Record<string, string> = {
-    PROJECT_NAME: config.name,
-    DESCRIPTION: config.description,
-    STACK: stackLabel,
-    PROJECT_TYPE: getProjectType(config.projectType).label,
-    STYLING: config.styling ? stylingLabelFor(config.styling) : 'não se aplica',
-    UI_LIBRARY: uiLibraryLabelFor(config.uiLibrary),
-    DATABASE: config.database,
-    ARCHITECTURE: config.architecture,
-  };
-  const agentsFile = template.replace(/\{\{([A-Z0-9_]+)\}\}/g, (match, key: string) => {
-    return replacements[key] ?? match;
+  const agentsFile = renderAgentsMd({
+    name: config.name,
+    description: config.description,
+    stack: stackLabel,
+    projectType: config.projectType,
+    styling: config.styling,
+    uiLibrary: config.uiLibrary,
+    database: config.database,
+    architecture: config.architecture,
   });
 
   fs.writeFileSync(path.join(projectDir, 'AGENTS.md'), agentsFile, 'utf8');
@@ -277,7 +219,7 @@ function writeOverlay(
     'utf8',
   );
 
-  copyKit(projectDir, components);
+  writeKitDirectory(path.join(projectDir, '.bota', 'kit'), components);
 }
 
 function cleanBuildArtifacts(projectDir: string): void {
@@ -548,6 +490,15 @@ function installMonorepoProject(
         rootDir,
       );
       if (status !== 0) throw new Error('git init falhou');
+      const hooksStatus = runCommand(
+        {
+          command: 'git',
+          args: ['config', 'core.hooksPath', '.bota/kit/hooks'],
+          cwd: 'project',
+        },
+        rootDir,
+      );
+      if (hooksStatus !== 0) throw new Error('configuração dos git hooks falhou');
     }
 
     if (fs.existsSync(targetDir)) {
@@ -725,6 +676,17 @@ export function installProject(
       );
       if (status !== 0) {
         throw new Error('git init falhou');
+      }
+      const hooksStatus = runCommand(
+        {
+          command: 'git',
+          args: ['config', 'core.hooksPath', '.bota/kit/hooks'],
+          cwd: 'project',
+        },
+        stagedProjectDir,
+      );
+      if (hooksStatus !== 0) {
+        throw new Error('configuração dos git hooks falhou');
       }
     }
 

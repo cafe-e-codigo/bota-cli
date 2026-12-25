@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { spawnSync } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -153,12 +154,39 @@ test('instalação bem-sucedida cria overlay e registra componentes', () => {
       true,
     );
     assert.equal(fs.existsSync(path.join(projectDir, '.bota', 'harnesses.json')), true);
+    for (const hook of ['pre-commit', 'pre-push', 'commit-msg']) {
+      const hookPath = path.join(projectDir, '.bota', 'kit', 'hooks', hook);
+      assert.equal(fs.existsSync(hookPath), true, hookPath);
+      assert.ok((fs.statSync(hookPath).mode & 0o111) !== 0, `${hook} executável`);
+    }
+    const finishScript = path.join(
+      projectDir,
+      '.bota',
+      'kit',
+      'scripts',
+      'finish-check.sh',
+    );
+    assert.equal(fs.existsSync(finishScript), true);
+    assert.ok((fs.statSync(finishScript).mode & 0o111) !== 0);
+    assert.equal(
+      fs.existsSync(
+        path.join(projectDir, '.bota', 'kit', 'scripts', 'check-commit-msg.sh'),
+      ),
+      true,
+    );
 
     const agents = fs.readFileSync(path.join(projectDir, 'AGENTS.md'), 'utf8');
     assert.match(agents, /# AGENTS\.md — demo-api/);
     assert.match(agents, /TypeScript \+ Node · NestJS/);
     assert.match(agents, /Biblioteca de UI: nenhuma/);
     assert.match(agents, /Planning mode/);
+    assert.match(agents, /Agentes especializados e skills/);
+    assert.match(agents, /specialist-routing/);
+    assert.match(agents, /registre no plano e no relatório final `Agentes:` e `Skills:`/);
+    assert.match(agents, /Commit e PR/);
+    assert.match(agents, /finish-check\.sh/);
+    assert.match(agents, /Conventional Commits/);
+    assert.match(agents, /Co-Authored-By/);
 
     const manifest = JSON.parse(
       fs.readFileSync(path.join(projectDir, '.bota', 'project.json'), 'utf8'),
@@ -298,6 +326,12 @@ test('git init opcional cria repositório no projeto final', () => {
       { toolChecker: () => true },
     );
     assert.equal(fs.existsSync(path.join(parentDir, 'demo-git', '.git')), true);
+    const hooksPath = spawnSync('git', ['config', '--get', 'core.hooksPath'], {
+      cwd: path.join(parentDir, 'demo-git'),
+      encoding: 'utf8',
+    });
+    assert.equal(hooksPath.status, 0);
+    assert.equal((hooksPath.stdout ?? '').trim(), '.bota/kit/hooks');
   } finally {
     fs.rmSync(parentDir, { recursive: true, force: true });
   }

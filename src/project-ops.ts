@@ -1,10 +1,13 @@
+import { spawnSync } from 'node:child_process';
+import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
-import { fileURLToPath } from 'node:url';
+import { renderAgentsMd } from './agents.js';
 import { parseStackKey, stackLabelFor } from './catalog.js';
 import { renderProjectExtras } from './extras.js';
 import { getHarness, renderHarnesses } from './harnesses.js';
-import { assertSafeSegment, isSafeSegment } from './paths.js';
+import { syncKitExact } from './kit.js';
+import { isSafeSegment } from './paths.js';
 import { buildSelection } from './selection.js';
 import type {
   ExtraId,
@@ -17,18 +20,6 @@ import type {
   ArchitectureId,
 } from './types.js';
 import { BOTA_VERSION } from './version.js';
-
-const MODULE_DIR = path.dirname(fileURLToPath(import.meta.url));
-const REPO_ROOT = path.resolve(MODULE_DIR, '..', '..');
-const KIT_TEMPLATE = path.join(REPO_ROOT, 'templates', 'kit');
-const KIT_SHARED_DIRS = [
-  'guardrails',
-  'roles',
-  'guidelines',
-  'workflows',
-  'commands',
-  'licenses',
-];
 
 const ALL_EXTRAS: ExtraId[] = [
   'docker',
@@ -240,43 +231,96 @@ function mergeComponents(list: SelectedComponents[]): SelectedComponents {
   };
 }
 
-function syncKitComponents(
-  projectDir: string,
-  components: SelectedComponents,
-): string[] {
-  const written: string[] = [];
-  const kitDir = path.join(projectDir, '.bota', 'kit');
-  fs.mkdirSync(kitDir, { recursive: true });
+function renderManifestAgents(manifest: StoredManifest): string {
+  const project = manifest.project;
+  return renderAgentsMd({
+    name: project.name,
+    description: project.description,
+    stack: project.stack,
+    projectType: project.projectType,
+    styling: project.styling,
+    uiLibrary: project.uiLibrary ?? 'none',
+    database: project.database,
+    architecture: project.architecture,
+  });
+}
 
-  const catalogSource = path.join(KIT_TEMPLATE, 'catalog.json');
-  if (fs.existsSync(catalogSource)) {
-    fs.copyFileSync(catalogSource, path.join(kitDir, 'catalog.json'));
+function configureGitHooks(projectDir: string): boolean {
+  if (!fs.existsSync(path.join(projectDir, '.git'))) return false;
+  const current = spawnSync('git', ['config', '--get', 'core.hooksPath'], {
+    cwd: projectDir,
+    encoding: 'utf8',
+  });
+  if (
+    current.status === 0 &&
+    (current.stdout ?? '').trim() === '.bota/kit/hooks'
+  ) {
+    return false;
   }
-  for (const dir of KIT_SHARED_DIRS) {
-    const source = path.join(KIT_TEMPLATE, dir);
-    if (fs.existsSync(source)) {
-      fs.cpSync(source, path.join(kitDir, dir), { recursive: true, force: true });
+  const result = spawnSync(
+    'git',
+    ['config', 'core.hooksPath', '.bota/kit/hooks'],
+    { cwd: projectDir, encoding: 'utf8' },
+  );
+  if (result.error) {
+    throw new Error(`Falha ao ativar git hooks: ${result.error.message}`);
+  }
+  if (result.status !== 0) {
+    throw new Error(
+      `Falha ao ativar git hooks: ${(result.stderr ?? '').trim() || `exit ${result.status}`}`,
+    );
+  }
+  return true;
+}
+
+function snapshotHarnessState(projectDir: string): string {
+  const entries: string[] = [];
+  const record = (relative: string): void => {
+    const absolute = path.join(projectDir, relative);
+    let stat: fs.Stats;
+    try {
+      stat = fs.lstatSync(absolute);
+    } catch {
+      entries.push(`missing:${relative}`);
+      return;
     }
-  }
+    if (stat.isSymbolicLink()) {
+      entries.push(`link:${relative}:${fs.readlinkSync(absolute)}`);
+      return;
+    }
+    if (stat.isDirectory()) {
+      entries.push(`dir:${relative}`);
+      let children: string[] = [];
+      try {
+        children = fs.readdirSync(absolute).sort();
+      } catch {
+        return;
+      }
+      for (const child of children) {
+        record(`${relative}/${child}`);
+      }
+      return;
+    }
+    if (stat.isFile()) {
+      const hash = crypto
+        .createHash('sha256')
+        .update(fs.readFileSync(absolute))
+        .digest('hex');
+      entries.push(`file:${relative}:${hash}`);
+    }
+  };
 
-  for (const skill of components.skills) {
-    assertSafeSegment(skill, 'Skill');
-    const source = path.join(KIT_TEMPLATE, 'skills', skill);
-    if (!fs.existsSync(source)) continue;
-    const target = path.join(kitDir, 'skills', skill);
-    if (!fs.existsSync(target)) written.push(`.bota/kit/skills/${skill}`);
-    fs.cpSync(source, target, { recursive: true, force: true });
+  for (const relative of [
+    '.bota/harnesses.json',
+    'CLAUDE.md',
+    '.agents/rules/bota-core.md',
+    '.opencode',
+    '.claude',
+    '.agents',
+  ]) {
+    record(relative);
   }
-  for (const agent of components.agents) {
-    assertSafeSegment(agent, 'Agente');
-    const source = path.join(KIT_TEMPLATE, 'agents', `${agent}.md`);
-    if (!fs.existsSync(source)) continue;
-    const target = path.join(kitDir, 'agents', `${agent}.md`);
-    if (!fs.existsSync(target)) written.push(`.bota/kit/agents/${agent}.md`);
-    fs.mkdirSync(path.dirname(target), { recursive: true });
-    fs.copyFileSync(source, target);
-  }
-  return written;
+  return entries.join('\n');
 }
 
 function selectionFor(manifest: StoredManifest, extras: ExtraId[]): SelectedComponents {
@@ -376,7 +420,7 @@ export function addExtra(projectDir: string, extra: ExtraId): OperationResult {
     manifest.components,
     selectionFor(manifest, nextExtras),
   ]);
-  syncKitComponents(root, nextComponents);
+  syncKitExact(root, nextComponents);
   renderHarnesses(root, project.harnesses, nextComponents);
   manifest.components = nextComponents;
   project.extras = nextExtras;
@@ -394,20 +438,24 @@ export function upgradeProject(projectDir: string): OperationResult {
     stackSkills: [],
     agents: [],
   };
-  if (!fs.existsSync(path.join(KIT_TEMPLATE, 'catalog.json'))) {
-    throw new Error('Templates do kit não encontrados na instalação do BOTA');
-  }
-  const catalogPath = path.join(root, '.bota', 'kit', 'catalog.json');
-  const catalogBefore = fs.existsSync(catalogPath)
-    ? fs.readFileSync(catalogPath, 'utf8')
+  const agentsPath = path.join(root, 'AGENTS.md');
+  const agentsBefore = fs.existsSync(agentsPath)
+    ? fs.readFileSync(agentsPath, 'utf8')
     : '';
+  const agentsAfter = renderManifestAgents(manifest);
+  const agentsChanged = agentsBefore !== agentsAfter;
+  const harnessBefore = snapshotHarnessState(root);
   const components = mergeComponents([
     previousComponents,
     selectionFor(manifest, manifest.project.extras ?? []),
   ]);
-  const updated = syncKitComponents(root, components);
-  const catalogAfter = fs.readFileSync(catalogPath, 'utf8');
+  const kitChanges = syncKitExact(root, components);
+  if (agentsChanged) {
+    fs.writeFileSync(agentsPath, agentsAfter, 'utf8');
+  }
   renderHarnesses(root, manifest.project.harnesses ?? [], components);
+  const harnessChanged = harnessBefore !== snapshotHarnessState(root);
+  const hooksChanged = configureGitHooks(root);
   const versionChanged = manifest.bota.version !== BOTA_VERSION;
   const componentsChanged =
     JSON.stringify(previousComponents) !== JSON.stringify(components);
@@ -420,15 +468,19 @@ export function upgradeProject(projectDir: string): OperationResult {
   const changed =
     versionChanged ||
     componentsChanged ||
-    updated.length > 0 ||
-    catalogBefore !== catalogAfter;
+    kitChanges.length > 0 ||
+    agentsChanged ||
+    harnessChanged ||
+    hooksChanged;
   const version = manifest.bota.version;
   return {
     changed,
     message: changed
       ? `Projeto atualizado para BOTA ${version}; kit sincronizado (${
-          updated.length > 0 ? updated.length : 'sem novos componentes'
-        }). Código do app não foi alterado.`
+          kitChanges.length > 0 ? `${kitChanges.length} ajuste(s)` : 'sem ajustes'
+        }), AGENTS.md ${agentsChanged ? 'atualizado' : 'em dia'}, harnesses ${
+          harnessChanged ? 'regenerados' : 'em dia'
+        } e git hooks ${hooksChanged ? 'ativados' : 'em dia'}. Código do app não foi alterado.`
       : `Projeto já está atualizado em BOTA ${version}; nenhuma alteração necessária.`,
   };
 }

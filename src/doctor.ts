@@ -1,18 +1,33 @@
+import { spawnSync } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
+import { renderAgentsMd } from './agents.js';
 import { getHarness, renderHarnesses } from './harnesses.js';
 import { matchesPattern } from './installer.js';
+import { formatKitDrift, kitDrift } from './kit.js';
 import { isSafeSegment, resolveInside } from './paths.js';
-import type { SelectedComponents } from './types.js';
+import { upgradeProject } from './project-ops.js';
+import type {
+  ArchitectureId,
+  DatabaseId,
+  ProjectTypeId,
+  SelectedComponents,
+  StylingId,
+  UiLibraryId,
+} from './types.js';
 import { PNPM_VERSION } from './version.js';
 
 interface ProjectManifest {
   bota?: { version?: string };
   project?: {
     name?: string;
+    description?: string;
     projectType?: string;
+    styling?: string | null;
+    uiLibrary?: string;
     language?: string;
     stackKey?: string;
+    stack?: string;
     database?: string;
     architecture?: string;
     extras?: string[];
@@ -91,9 +106,12 @@ function expectedHarnessChecks(
 ): string[] {
   const checks: string[] = [];
   if (harnessId === 'opencode') {
-    checks.push('.opencode/skills', '.opencode/commands');
+    checks.push('.opencode/skills', '.opencode/agents', '.opencode/commands');
     for (const skill of components.skills) {
       checks.push(`.opencode/skills/${skill}`);
+    }
+    for (const agent of components.agents) {
+      checks.push(`.opencode/agents/${agent}.md`);
     }
   } else if (harnessId === 'claude-code') {
     checks.push('CLAUDE.md', '.claude/skills', '.claude/agents', '.claude/commands');
@@ -104,9 +122,12 @@ function expectedHarnessChecks(
       checks.push(`.claude/agents/${agent}.md`);
     }
   } else if (harnessId === 'antigravity') {
-    checks.push('.agents/rules/bota-core.md', '.agents/skills');
+    checks.push('.agents/rules/bota-core.md', '.agents/skills', '.agents/agents');
     for (const skill of components.skills) {
       checks.push(`.agents/skills/${skill}`);
+    }
+    for (const agent of components.agents) {
+      checks.push(`.agents/agents/${agent}.md`);
     }
   } else if (['codex', 'commandcode', 'deepcode'].includes(harnessId)) {
     checks.push('.agents/skills');
@@ -232,13 +253,47 @@ export function doctorProject(
     if (unresolved) {
       errors.push(`AGENTS.md contém placeholders não resolvidos: ${[...new Set(unresolved)].join(', ')}`);
     }
+    if (agents.includes('Manifesto do BOTA')) {
+      try {
+        const expectedAgents = renderAgentsMd({
+          name: project.name ?? '',
+          description: project.description ?? '',
+          stack: project.stack ?? project.stackKey ?? '',
+          projectType: project.projectType as ProjectTypeId,
+          styling: (project.styling as StylingId | null | undefined) ?? null,
+          uiLibrary: (project.uiLibrary as UiLibraryId | undefined) ?? 'none',
+          database: (project.database as DatabaseId | undefined) ?? 'none',
+          architecture: (project.architecture as ArchitectureId | undefined) ?? 'simple',
+        });
+        if (expectedAgents !== agents) {
+          errors.push('AGENTS.md desatualizado em relação ao BOTA (rode `bota upgrade`)');
+        }
+      } catch {
+        // tipo ou campo inválido é reportado pelas demais verificações
+      }
+    }
   }
 
-  if (!fs.existsSync(path.join(root, '.bota', 'kit', 'catalog.json'))) {
+  const kitDir = path.join(root, '.bota', 'kit');
+  if (!fs.existsSync(path.join(kitDir, 'catalog.json'))) {
     errors.push('.bota/kit/catalog.json ausente');
   }
-  if (!fs.existsSync(path.join(root, '.bota', 'kit', 'skills'))) {
+  if (!fs.existsSync(path.join(kitDir, 'skills'))) {
     errors.push('.bota/kit/skills ausente');
+  }
+  if (fs.existsSync(kitDir)) {
+    try {
+      const drift = kitDrift(root, components);
+      if (drift.length > 0) {
+        errors.push(
+          `Kit desatualizado em relação ao BOTA: ${formatKitDrift(drift)} (rode \`bota upgrade\`)`,
+        );
+      }
+    } catch (error) {
+      errors.push(
+        `Falha ao verificar kit: ${error instanceof Error ? error.message : String(error)}`,
+      );
+    }
   }
 
   const harnessManifest = readJson<HarnessManifest>(
@@ -287,6 +342,21 @@ export function doctorProject(
     } else if (pkg.packageManager !== `pnpm@${PNPM_VERSION}`) {
       warnings.push(
         `${relative} usa ${pkg.packageManager}, versão atual do BOTA é pnpm@${PNPM_VERSION}`,
+      );
+    }
+  }
+
+  if (fs.existsSync(path.join(root, '.git'))) {
+    const hooks = spawnSync('git', ['config', '--get', 'core.hooksPath'], {
+      cwd: root,
+      encoding: 'utf8',
+    });
+    if (
+      hooks.status !== 0 ||
+      (hooks.stdout ?? '').trim() !== '.bota/kit/hooks'
+    ) {
+      errors.push(
+        'Git hooks do BOTA não ativados (core.hooksPath deve ser .bota/kit/hooks; rode `bota upgrade`)',
       );
     }
   }
@@ -345,14 +415,30 @@ export function doctorProject(
       fixPackageManager(root, pkgPaths, fixed);
     }
     const kitExists = fs.existsSync(path.join(root, '.bota', 'kit', 'skills'));
-    if (harnessIds.length > 0 && kitExists) {
-      try {
-        renderHarnesses(root, harnessIds, components);
-        fixed.push(`Harnesses regenerados: ${harnessIds.join(', ')}`);
-      } catch (error) {
-        errors.push(
-          `Falha ao regenerar harnesses: ${error instanceof Error ? error.message : String(error)}`,
+    try {
+      const upgraded = upgradeProject(root);
+      if (upgraded.changed) {
+        fixed.push(
+          harnessIds.length > 0
+            ? `Kit/AGENTS sincronizados; Harnesses regenerados: ${harnessIds.join(', ')}`
+            : 'Kit/AGENTS sincronizados',
         );
+      }
+    } catch (error) {
+      errors.push(
+        `Falha ao sincronizar kit/AGENTS: ${error instanceof Error ? error.message : String(error)}`,
+      );
+      if (harnessIds.length > 0 && kitExists) {
+        try {
+          renderHarnesses(root, harnessIds, components);
+          fixed.push(`Harnesses regenerados: ${harnessIds.join(', ')}`);
+        } catch (renderError) {
+          errors.push(
+            `Falha ao regenerar harnesses: ${
+              renderError instanceof Error ? renderError.message : String(renderError)
+            }`,
+          );
+        }
       }
     }
     if (fixed.length > 0) {

@@ -90,11 +90,11 @@ Uso:
 
 Comandos:
   new        Abre o wizard (ou roda em modo não interativo) e instala o framework escolhido em staging antes de promover o projeto.
-  doctor [dir]  Verifica manifesto, kit, harnesses, symlinks, packageManager e extras; --fix repara o que é seguro.
+  doctor [dir]  Verifica manifesto, kit, AGENTS.md, harnesses, symlinks, packageManager e extras; --fix sincroniza arquivos gerenciados e repara o que é seguro.
   verify [dir]  Verifica o projeto sem alterar arquivos (somente leitura).
   add harness <id>  Adiciona um harness ao projeto existente.
   add extra <id>    Adiciona um extra ao projeto existente.
-  upgrade [dir]     Atualiza .bota/kit, manifesto e links de harnesses sem tocar no código do app.
+  upgrade [dir]     Sincroniza .bota/kit, AGENTS.md, manifesto e links de harnesses; remove obsoletos sem tocar no código do app.
 
 Flags de new:
   --name <nome>          Nome do projeto

@@ -13,6 +13,11 @@
 Mudanças de implementação seguem `.bota/kit/workflows/planning-mode.md` e a skill `planning-mode`.
 Planos podem ser curtos quando o risco é baixo, mas não podem começar edições antes da aprovação.
 
+## Agentes e skills
+
+Tarefas seguem `.bota/kit/workflows/specialist-routing.md` e `.bota/kit/guardrails/specialist-routing.md`.
+O plano e o relatório final devem declarar `Agentes:` e `Skills:` (ou `nenhum` com justificativa).
+
 ## Verificação
 
 Antes de declarar uma tarefa concluída, execute os checks aplicáveis e registre comando, código de saída e resultado relevante.
@@ -20,3 +25,8 @@ Antes de declarar uma tarefa concluída, execute os checks aplicáveis e registr
 ## Revisão
 
 Mudanças relevantes pedem revisão independente com contexto limpo; achados devem ser corrigidos antes de encerrar.
+
+## Finish check, commit e PR
+
+Antes de commit, push ou PR, siga `.bota/kit/workflows/finish-check.md` e `.bota/kit/guardrails/finish-check.md`.
+O finish check é uma trava: se falhar, o commit/push/PR não acontece. Commits usam Conventional Commits e nunca incluem `Co-Authored-By`.

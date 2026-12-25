@@ -68,21 +68,25 @@ Projetos com banco recebem `.env.example` e `.env` local. Em projeto único o pa
 
 Selecionáveis no wizard (checkbox) ou via `--harnesses`:
 
-- `opencode` (nativo): `AGENTS.md` + `.opencode/skills/` + `.opencode/commands/`;
+- `opencode` (nativo): `AGENTS.md` + `.opencode/skills/` + `.opencode/agents/` (`mode: subagent`) + `.opencode/commands/`;
 - `claude-code` (nativo): `CLAUDE.md` + `.claude/skills/` + `.claude/agents/` + `.claude/commands/`;
-- `antigravity` (nativo): `AGENTS.md` + `.agents/rules/bota-core.md` (`trigger: always_on`) + `.agents/skills/`;
+- `antigravity` (nativo): `AGENTS.md` + `.agents/rules/bota-core.md` (`trigger: always_on`) + `.agents/skills/` + `.agents/agents/` (`subagent: true`, `mainAgent: false`);
 - `codex` (nativo): `AGENTS.md` + `.agents/skills/`;
 - `commandcode`, `deepcode` (fallback): `AGENTS.md` + `.agents/skills/` (marcados como fallback no wizard e no manifesto; adaptadores nativos ainda não verificados).
 
 Comandos gerados para OpenCode e Claude Code: `/plan`, `/verify`, `/review`, `/ship`.
 
+O `AGENTS.md` e o kit obrigam o roteamento por agentes especializados e skills: o plano e o relatório final devem declarar `Agentes:` e `Skills:`, usar subagentes nativos quando existirem e, em harness sem subagente nativo, assumir o papel via skill declarando a limitação.
+
+Antes de commit, push ou PR, o projeto tem uma trava de finish check: `.bota/kit/scripts/finish-check.sh --fix` aplica correções disponíveis e `.bota/kit/scripts/finish-check.sh` precisa sair com código 0 (doctor, lint, typecheck, testes, build, checks da stack e `.bota/finish-check.local.sh`). Os hooks `.bota/kit/hooks/pre-commit`, `commit-msg` e `pre-push` são ativados via `core.hooksPath`; commits seguem Conventional Commits e nunca incluem `Co-Authored-By`. O hook precisa do binário `bota` no `PATH` ou da variável `BOTA_BIN`. Em projetos criados com `--no-git`, rode `git config core.hooksPath .bota/kit/hooks` depois de inicializar o repositório ou rode `bota upgrade`.
+
 ### Operações no projeto
 
-- `bota doctor [dir] [--fix] [--json]`: valida manifesto, kit, placeholders do `AGENTS.md`, saídas de harness, symlinks, `packageManager`, arquivos de verificação, compose/Dockerfile, CI e docs de arquitetura. `--fix` recria links de harness e `packageManager` com segurança.
+- `bota doctor [dir] [--fix] [--json]`: valida manifesto, kit gerenciado, `AGENTS.md`, placeholders, saídas de harness, symlinks, `packageManager`, arquivos de verificação, compose/Dockerfile, CI e docs de arquitetura. Detecta drift do kit e do `AGENTS.md`; `--fix` sincroniza arquivos gerenciados, recria links e corrige `packageManager` com segurança.
 - `bota verify [dir]`: mesma verificação em modo somente leitura.
 - `bota add harness <id>`: adiciona harness e regenera links/manifesto.
 - `bota add extra <id>`: adiciona `docker`, `ci`, `integration-tests`, `ui-ux` ou `security-asvs`, sincroniza kit e harnesses.
-- `bota upgrade [dir]`: atualiza `.bota/kit`, versão do manifesto e links de harnesses sem alterar o código do app.
+- `bota upgrade [dir]`: sincroniza `.bota/kit` (remove arquivos obsoletos e atualiza os gerenciados), `AGENTS.md`, versão do manifesto e links de harnesses sem alterar o código do app nem customizações fora dos arquivos gerenciados.
 
 ### Presets
 
@@ -195,8 +199,8 @@ npm install -g bota-cli && bota new
 - Laravel web/full-stack, Symfony web e Django web como app único não expostos; no monorepo podem entrar como backend (Laravel/Symfony/Django) com frontend Web.
 - No monorepo, o backend Laravel não usa Sail; o Docker raiz gera imagem PHP com `composer install` e extensões para `apps/api` (não validada localmente porque o PHP local não tem `ext-xml`).
 - Laravel com Docker aceita apenas `none` ou `postgres`; SQLite explícito e MongoDB não são expostos para evitar prometer configuração não conectada.
-- `bota add extra` não reconfigura banco nem arquitetura; essas escolhas são feitas na criação. `bota add` cobre harness e extra. `bota upgrade` sincroniza kit/manifesto/links e não altera código do app.
-- `bota doctor --fix` só repara com segurança links de harness e `packageManager`; arquivos de app ausentes continuam reportados como erro.
+- `bota add extra` não reconfigura banco nem arquitetura; essas escolhas são feitas na criação. `bota add` cobre harness e extra. `bota upgrade` sincroniza `.bota/kit`, `AGENTS.md`, manifesto e links de harness, remove arquivos obsoletos do kit e não altera código do app nem customizações fora dos arquivos gerenciados.
+- `bota doctor --fix` sincroniza arquivos gerenciados (`.bota/kit`, `AGENTS.md`, harnesses e manifesto) e corrige `packageManager`; arquivos de app ausentes continuam reportados como erro.
 - O workspace pnpm raiz é gerado quando ambos os lados são Node/TS; a instalação na raiz é executada pelo scaffold; em monorepo misto cada app mantém sua instalação.
 - A pergunta "Instalar dependências agora?" do protótipo continua sem controle `--no-install`: os geradores oficiais instalam dependências e o wiring de banco/UI depende disso.
 - `Docker` gera arquivos e `docker compose config` é validado por script; `docker compose build` foi validado manualmente em projeto único NestJS e em monorepo workspace-aware Nest + React com contratos, mas build/execução de containers ainda não são exercitados automaticamente pelo CLI/CI.

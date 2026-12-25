@@ -15,7 +15,7 @@ export const harnesses: HarnessDefinition[] = [
   {
     id: 'opencode',
     label: 'OpenCode',
-    native: 'AGENTS.md + .opencode/skills + .opencode/commands',
+    native: 'AGENTS.md + .opencode/skills + .opencode/agents + .opencode/commands',
     fallback: false,
     status: 'native',
   },
@@ -29,7 +29,7 @@ export const harnesses: HarnessDefinition[] = [
   {
     id: 'antigravity',
     label: 'Antigravity',
-    native: 'AGENTS.md + .agents/rules + .agents/skills',
+    native: 'AGENTS.md + .agents/rules + .agents/skills + .agents/agents',
     fallback: false,
     status: 'native',
   },
@@ -68,6 +68,134 @@ export function getHarness(id: string): HarnessDefinition {
 
 interface HarnessManifestEntry extends HarnessDefinition {
   outputs: string[];
+}
+
+interface ParsedAgent {
+  name: string;
+  description: string;
+  body: string;
+}
+
+function parseAgentMarkdown(source: string, agentId: string): ParsedAgent {
+  const normalized = source.replace(/\r\n/g, '\n');
+  if (!normalized.startsWith('---\n')) {
+    return {
+      name: agentId,
+      description: `Agente especializado ${agentId}`,
+      body: normalized.trimStart(),
+    };
+  }
+  const end = normalized.indexOf('\n---\n', 4);
+  if (end < 0) {
+    return {
+      name: agentId,
+      description: `Agente especializado ${agentId}`,
+      body: normalized.trimStart(),
+    };
+  }
+  const frontmatter = normalized.slice(4, end);
+  const body = normalized.slice(end + 5).trimStart();
+  const lines = frontmatter.split('\n');
+  let name = agentId;
+  let description = '';
+  for (let index = 0; index < lines.length; index++) {
+    const line = lines[index] as string;
+    const nameMatch = /^name:\s*(.+)$/.exec(line);
+    if (nameMatch) {
+      name = (nameMatch[1] as string).trim().replace(/^['"]|['"]$/g, '');
+      continue;
+    }
+    const descriptionMatch = /^description:\s*(.*)$/.exec(line);
+    if (!descriptionMatch) continue;
+    const inline = (descriptionMatch[1] as string).trim();
+    if (inline && !['>', '>-', '|', '|-'].includes(inline)) {
+      description = inline.replace(/^['"]|['"]$/g, '');
+      continue;
+    }
+    const parts: string[] = [];
+    for (let next = index + 1; next < lines.length; next++) {
+      const candidate = lines[next] as string;
+      if (candidate.trim() === '') continue;
+      if (!/^\s+/.test(candidate)) break;
+      parts.push(candidate.trim());
+    }
+    description = parts.join(' ');
+  }
+  return {
+    name,
+    description: description || `Agente especializado ${agentId}`,
+    body,
+  };
+}
+
+function readKitAgent(projectDir: string, agentId: string): ParsedAgent {
+  assertSafeSegment(agentId, 'Agente');
+  const source = path.join(
+    projectDir,
+    '.bota',
+    'kit',
+    'agents',
+    `${agentId}.md`,
+  );
+  if (!fs.existsSync(source)) {
+    throw new Error(`Agente canônico ausente: ${agentId}`);
+  }
+  return parseAgentMarkdown(fs.readFileSync(source, 'utf8'), agentId);
+}
+
+function agentPreamble(agentId: string): string {
+  return `> Agente BOTA \`${agentId}\`. Leia \`.bota/kit/roles/ROUTING.md\`, carregue as skills relevantes de \`.bota/kit/skills/\` e siga este papel.`;
+}
+
+function renderOpencodeAgent(projectDir: string, agentId: string): string {
+  const relative = `.opencode/agents/${agentId}.md`;
+  const target = path.join(projectDir, relative);
+  const agent = readKitAgent(projectDir, agentId);
+  fs.mkdirSync(path.dirname(target), { recursive: true });
+  const content = [
+    '---',
+    `name: ${agentId}`,
+    `description: ${JSON.stringify(agent.description)}`,
+    'mode: subagent',
+    '---',
+    '',
+    agentPreamble(agentId),
+    '',
+    agent.body,
+  ].join('\n');
+  fs.writeFileSync(target, `${content.trimEnd()}\n`, 'utf8');
+  return relative;
+}
+
+function renderAntigravityAgent(projectDir: string, agentId: string): string {
+  const relative = `.agents/agents/${agentId}.md`;
+  const target = path.join(projectDir, relative);
+  const agent = readKitAgent(projectDir, agentId);
+  fs.mkdirSync(path.dirname(target), { recursive: true });
+  const content = [
+    '---',
+    `name: ${agentId}`,
+    `description: ${JSON.stringify(agent.description)}`,
+    'subagent: true',
+    'mainAgent: false',
+    '---',
+    '',
+    agentPreamble(agentId),
+    '',
+    agent.body,
+  ].join('\n');
+  fs.writeFileSync(target, `${content.trimEnd()}\n`, 'utf8');
+  return relative;
+}
+
+function renderAgentFiles(
+  projectDir: string,
+  targetDir: string,
+  agents: string[],
+  renderer: (projectDir: string, agentId: string) => string,
+): string[] {
+  fs.mkdirSync(path.join(projectDir, targetDir), { recursive: true });
+  return agents.map((agentId) => renderer(projectDir, agentId));
 }
 
 function linkOrCopy(source: string, target: string, kind: 'dir' | 'file'): void {
@@ -168,9 +296,17 @@ export function renderHarnesses(
 
     if (id === 'opencode') {
       const skillOutputs = copySkills(projectDir, '.opencode/skills', components.skills);
+      const agentOutputs = renderAgentFiles(
+        projectDir,
+        '.opencode/agents',
+        components.agents,
+        renderOpencodeAgent,
+      );
       const commandOutputs = copyCommands(projectDir, '.opencode/commands');
-      for (const output of [...skillOutputs, ...commandOutputs]) written.add(output);
-      outputs.push('.opencode/skills', '.opencode/commands');
+      for (const output of [...skillOutputs, ...agentOutputs, ...commandOutputs]) {
+        written.add(output);
+      }
+      outputs.push('.opencode/skills', '.opencode/agents', '.opencode/commands');
     }
 
     if (id === 'claude-code') {
@@ -204,13 +340,21 @@ export function renderHarnesses(
           '',
           '# BOTA core',
           '',
-          'Leia e siga `AGENTS.md`, `.bota/kit/guardrails/`, `.bota/kit/workflows/planning-mode.md` e `.bota/kit/roles/ROUTING.md`.',
+          'Leia e siga `AGENTS.md`, `.bota/kit/guardrails/`, `.bota/kit/workflows/planning-mode.md`, `.bota/kit/workflows/specialist-routing.md` e `.bota/kit/roles/ROUTING.md`.',
           '',
         ].join('\n'),
         'utf8',
       );
       written.add('.agents/rules/bota-core.md');
       outputs.push('.agents/rules/bota-core.md');
+      const agentOutputs = renderAgentFiles(
+        projectDir,
+        '.agents/agents',
+        components.agents,
+        renderAntigravityAgent,
+      );
+      for (const output of agentOutputs) written.add(output);
+      outputs.push('.agents/agents');
       ensureSharedSkills();
       if (sharedSkillsCopied) outputs.push('.agents/skills');
     }

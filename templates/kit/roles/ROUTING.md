@@ -17,7 +17,12 @@ Use este mapa para escolher o papel/agente adequado. O agente só executa dentro
 
 ## Regras de roteamento
 
+- O roteamento é obrigatório antes de executar tarefas de implementação, revisão, teste, segurança, arquitetura, UI/UX ou documentação.
+- Registre no plano e no relatório final `Agentes:` e `Skills:`; se nenhum se aplicar, escreva `nenhum` e justifique.
+- Prefira o papel mais específico para a tarefa e carregue a skill de domínio antes de editar arquivos daquele domínio.
+- Quando o harness suportar subagentes, use o agente especializado em contexto limpo em vez de executar o papel inline.
+- Se o harness não tiver subagente nativo, assuma o papel com a skill correspondente e declare a limitação.
 - Não invente agentes que não existem no harness atual.
-- Prefira o papel mais específico para a tarefa.
 - Delegação exige autorização da instrução humana e governance do harness.
 - Skills de apoio ficam em `.bota/kit/skills/`; carregue apenas as relevantes para a tarefa.
+- Siga `.bota/kit/workflows/specialist-routing.md` e `.bota/kit/guardrails/specialist-routing.md`.

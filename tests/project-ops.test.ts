@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { spawnSync } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -141,6 +142,87 @@ test('upgrade atualiza kit e versão sem tocar no código do app', () => {
     assert.equal(manifest(projectDir).bota.version, '0.1.0');
     const again = upgradeProject(projectDir);
     assert.equal(again.changed, false);
+  } finally {
+    fs.rmSync(parentDir, { recursive: true, force: true });
+  }
+});
+
+test('upgrade remove arquivos obsoletos do kit, atualiza AGENTS.md e preserva customizações', () => {
+  const { parentDir, projectDir } = makeProject();
+  try {
+    const staleLicense = path.join(
+      projectDir,
+      '.bota',
+      'kit',
+      'licenses',
+      'legacy-LICENSE.txt',
+    );
+    fs.writeFileSync(staleLicense, 'legacy license\n');
+    const legacyNote = path.join(
+      projectDir,
+      '.bota',
+      'kit',
+      'skills',
+      'planning-mode',
+      'legacy-note.md',
+    );
+    fs.writeFileSync(legacyNote, 'legacy\n');
+    const skillFile = path.join(
+      projectDir,
+      '.bota',
+      'kit',
+      'skills',
+      'planning-mode',
+      'SKILL.md',
+    );
+    fs.writeFileSync(skillFile, 'legacy skill\n');
+    const agentsPath = path.join(projectDir, 'AGENTS.md');
+    const agentsBefore = fs
+      .readFileSync(agentsPath, 'utf8')
+      .replace(/^4\. declare no plano.*\n/m, '');
+    assert.ok(agentsBefore.includes('Manifesto do BOTA'));
+    assert.ok(!agentsBefore.includes('declare no plano'));
+    fs.writeFileSync(agentsPath, agentsBefore);
+    const customRoot = path.join(projectDir, 'custom-compose.yml');
+    fs.writeFileSync(customRoot, 'services: {}\n');
+    fs.writeFileSync(path.join(projectDir, 'src', 'keep.ts'), 'export const keep = true;\n');
+
+    const result = upgradeProject(projectDir);
+    assert.equal(result.changed, true);
+    assert.equal(fs.existsSync(staleLicense), false);
+    assert.equal(fs.existsSync(legacyNote), false);
+    assert.equal(
+      fs.readFileSync(skillFile, 'utf8'),
+      fs.readFileSync(
+        path.join(process.cwd(), 'templates', 'kit', 'skills', 'planning-mode', 'SKILL.md'),
+        'utf8',
+      ),
+    );
+    assert.match(fs.readFileSync(agentsPath, 'utf8'), /declare no plano mudanças em `\.bota\/kit\/`/);
+    assert.equal(fs.readFileSync(customRoot, 'utf8'), 'services: {}\n');
+    assert.equal(
+      fs.readFileSync(path.join(projectDir, 'src', 'keep.ts'), 'utf8'),
+      'export const keep = true;\n',
+    );
+    const again = upgradeProject(projectDir);
+    assert.equal(again.changed, false);
+  } finally {
+    fs.rmSync(parentDir, { recursive: true, force: true });
+  }
+});
+
+test('upgrade ativa os git hooks em projeto com repositório', () => {
+  const { parentDir, projectDir } = makeProject();
+  try {
+    const init = spawnSync('git', ['init', '--quiet'], { cwd: projectDir });
+    assert.equal(init.status, 0);
+    const result = upgradeProject(projectDir);
+    assert.equal(result.changed, true);
+    const hooks = spawnSync('git', ['config', '--get', 'core.hooksPath'], {
+      cwd: projectDir,
+      encoding: 'utf8',
+    });
+    assert.equal((hooks.stdout ?? '').trim(), '.bota/kit/hooks');
   } finally {
     fs.rmSync(parentDir, { recursive: true, force: true });
   }
