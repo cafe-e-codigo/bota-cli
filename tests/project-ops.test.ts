@@ -14,6 +14,7 @@ import {
 } from '../src/project-ops.js';
 import { getInstallRecipe } from '../src/recipes.js';
 import type { InstallRecipe, ProjectConfig } from '../src/types.js';
+import { BOTA_VERSION } from '../src/version.js';
 
 function makeProject(name = 'demo-ops'): { parentDir: string; projectDir: string } {
   const parentDir = fs.mkdtempSync(path.join(os.tmpdir(), 'bota-ops-'));
@@ -138,8 +139,8 @@ test('upgrade atualiza kit e versão sem tocar no código do app', () => {
     const catalog = JSON.parse(
       fs.readFileSync(path.join(projectDir, '.bota', 'kit', 'catalog.json'), 'utf8'),
     ) as { version: string };
-    assert.equal(catalog.version, '0.1.0');
-    assert.equal(manifest(projectDir).bota.version, '0.1.0');
+    assert.equal(catalog.version, BOTA_VERSION);
+    assert.equal(manifest(projectDir).bota.version, BOTA_VERSION);
     const again = upgradeProject(projectDir);
     assert.equal(again.changed, false);
   } finally {

@@ -9,6 +9,7 @@ import { parseStackKey } from '../src/catalog.js';
 import { installProject } from '../src/installer.js';
 import { getInstallRecipe } from '../src/recipes.js';
 import type { InstallRecipe, ProjectConfig } from '../src/types.js';
+import { BOTA_VERSION } from '../src/version.js';
 
 const cli = path.join(process.cwd(), 'dist', 'src', 'cli.js');
 
@@ -92,7 +93,12 @@ test('CLI upgrade --online bloqueia quando há versão mais nova do CLI', async 
       child.on('close', (code) => resolve(code));
     });
     assert.equal(status, 1);
-    assert.match(stdout + stderr, /Nova versão disponível: 0\.1\.0 -> 9\.9\.9/);
+    assert.match(
+      stdout + stderr,
+      new RegExp(
+        `Nova versão disponível: ${BOTA_VERSION.replace(/\./g, '\\.')} -> 9\\.9\\.9`,
+      ),
+    );
     assert.doesNotMatch(stdout, /Projeto atualizado/);
   } finally {
     await new Promise<void>((resolve) => server.close(() => resolve()));
