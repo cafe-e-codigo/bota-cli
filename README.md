@@ -1,136 +1,134 @@
 # BOTA
 
-**B**ootstrap **O**rientado a **T**emplates e **A**gentes
+**Bootstrap Orientado a Templates e Agentes**
+
+CLI para criar projetos já organizados, com banco conectado, Docker, CI, agentes especializados e regras de trabalho prontas para usar.
 
 > Boto de botas · Bota o projeto pra rodar.
 
-CLI de scaffold com constituição própria. Pacote npm provisório: `bota-cli` (binário `bota`), ainda sem publicação no registry.
+[![npm](https://img.shields.io/npm/v/bota-cli.svg)](https://www.npmjs.com/package/bota-cli)
+[![CI](https://github.com/cafe-e-codigo/bota-cli/actions/workflows/ci.yml/badge.svg)](https://github.com/cafe-e-codigo/bota-cli/actions/workflows/ci.yml)
+![licença](https://img.shields.io/badge/license-AGPL--3.0--only-blue)
 
-## O que já funciona
+## Instalação
 
-### Estruturas de projeto
+Você pode usar o BOTA de três formas.
 
-- **Backend (API)** (`--type api` ou `--type backend`)
-  - `TypeScript + Node`: NestJS, Fastify
-  - `PHP`: Laravel, Symfony
-  - `Python`: FastAPI, Django
-- **Frontend (Web)** (`--type web` ou `--type frontend`)
-  - `TypeScript + Node`: React + Vite, Vue + Vite, Angular, Next.js, Nuxt
-  - estilização: **Tailwind CSS** (padrão) ou **CSS padrão do framework**
-  - biblioteca de UI: **nenhuma** (padrão) ou **shadcn/ui** (React + Vite e Next.js com Tailwind CSS; CLI do shadcn fixado em `4.24.1`; gera `components.json`, `src/lib/utils.ts` e o componente `button`)
-- **Monorepo (frontend + backend)** (`--type monorepo`)
-  - `apps/api`: qualquer stack de Backend
-  - `apps/web`: qualquer stack de Frontend
-  - `packages/contracts/`: pacote TypeScript real (`package.json`, `tsconfig.json`, `src/index.ts`) com `HealthResponse` e `ApiError`; quando o monorepo é workspace-aware (ambos os lados Node/TS), os apps TS recebem a dependência `workspace:*`; em monorepo misto o pacote fica como referência standalone de contratos
-  - `pnpm-workspace.yaml`, `package.json` raiz, lockfile único e instalação na raiz quando os dois lados são Node/TS
-  - `AGENTS.md` por app apontando para o contrato raiz
-  - Docker raiz com serviços `api`, `web` e `db`
-- **CLI / Biblioteca**
-  - `TypeScript + Node` (pnpm + TypeScript), `Python` (uv), `Go`, `Rust`
-- **Documentação**
-  - `Markdown / Docs`
+### Sem instalar, via `npx`
 
-### Banco de dados (wiring real)
-
-A escolha de banco é validada contra a stack; combinações não implementadas são rejeitadas com mensagem clara.
-
-| Stack | Bancos suportados | Wiring gerado |
-| --- | --- | --- |
-| NestJS | `none`, `postgres`, `sqlite`, `mongo` | `@nestjs/config` + TypeORM (`pg`, `sql.js`, `mongodb`), `DatabaseModule` importado em `AppModule`, envs |
-| Fastify | `none`, `postgres`, `sqlite`, `mongo` | plugin autoload `plugins/database.js` (`pg`, `node:sqlite`, `mongodb`) + `/health/db` |
-| FastAPI | `none`, `postgres`, `sqlite`, `mongo` | SQLAlchemy (`psycopg[binary]`/SQLite) ou Motor + `database.py` + `/health/db` |
-| Django | `none`, `postgres`, `sqlite` | `dj-database-url` + `settings.py` com `DATABASE_URL` (`psycopg[binary]` no Postgres) |
-| Laravel | `none`, `postgres` | `.env`/`.env.example` com `DB_*` (sem `DATABASE_URL` divergente); Sail é usado em projeto único com Docker e, com Postgres, `--with=pgsql` |
-| Symfony | `none`, `postgres` | `symfony/orm-pack` + `DATABASE_URL` no `.env` |
-| Web / CLI / Biblioteca / Docs | `none` | — |
-
-Projetos com banco recebem `.env.example` e `.env` local. Em projeto único o par fica na raiz; em monorepo os arquivos ficam em `apps/api/` e, com Docker, também na raiz. Em geral `.env.example` usa host `db` (compose) e `.env` usa `localhost`/caminho SQLite; Laravel usa `DB_*` e, no Sail, `DB_HOST=pgsql`. Fastify + SQLite usa `node:sqlite` e ajusta `engines.node` para `>=22.5`; o próprio CLI exige Node `>=22.5`.
-
-### Arquitetura
-
-`simple`, `layered`, `clean` e `ddd` agora geram esqueleto de camadas por stack (`src/` em TS/Rust, `internal/` em Go, `app/` em Python/Laravel, `src/` em Symfony), com `README.md` por camada e `docs/architecture/README.md`. `simple` mantém a estrutura padrão do framework. O ADR `docs/adr/0001-architecture.md` registra a decisão.
-
-### Geração real
-
-- Gerador oficial de cada framework executado em diretório de staging.
-- Pré-requisitos checados antes de criar qualquer coisa.
-- Validação de arquivos esperados, smoke check opcional e rollback completo do staging em caso de falha.
-- `git init` opcional; se desmarcado, `.git` criado por gerador é removido.
-- Overlay do projeto: `AGENTS.md`, `.bota/project.json`, `.bota/kit/`, `.bota/harnesses.json`.
-- Extras:
-  - `Docker`: `Dockerfile`, `.dockerignore` (sem `.env`/`.env.*` no contexto, preservando `.env.example`), `docker-compose.yml` e `.env.example`; monorepo workspace-aware também gera `.dockerignore` raiz; rede segmentada (`frontend`: web+api; `backend`: api+db; banco sem porta pública); `network: host` só com `BOTA_DOCKER_BUILD_NETWORK=host`; Laravel usa Sail via `laravel/sail` + `sail:install`; PHP em Docker (Symfony e Laravel em monorepo) instala Composer e extensões `pdo_pgsql`/`pdo_sqlite`/`mbstring`/`xml`;
-  - `CI`: `.github/workflows/ci.yml` (monorepo workspace-aware usa um job com instalação na raiz e `pnpm build`/`pnpm test`; monorepo misto usa passos por app);
-  - `testes de integração`: `tests/integration/README.md`;
-  - `UI/UX` e `segurança/ASVS`: ampliam skills/agentes selecionados.
-- Pré-requisitos especiais checados no preflight: `php-xml` para Laravel/Symfony.
-
-### Harnesses
-
-Selecionáveis no wizard (checkbox) ou via `--harnesses`:
-
-- `opencode` (nativo): `AGENTS.md` + `.opencode/skills/` + `.opencode/agents/` (`mode: subagent`) + `.opencode/commands/`;
-- `claude-code` (nativo): `CLAUDE.md` + `.claude/skills/` + `.claude/agents/` + `.claude/commands/`;
-- `antigravity` (nativo): `AGENTS.md` + `.agents/rules/bota-core.md` (`trigger: always_on`) + `.agents/skills/` + `.agents/agents/` (`subagent: true`, `mainAgent: false`);
-- `codex` (nativo): `AGENTS.md` + `.agents/skills/`;
-- `commandcode`, `deepcode` (fallback): `AGENTS.md` + `.agents/skills/` (marcados como fallback no wizard e no manifesto; adaptadores nativos ainda não verificados).
-
-Comandos gerados para OpenCode e Claude Code: `/plan`, `/verify`, `/review`, `/ship`.
-
-O `AGENTS.md` e o kit obrigam o roteamento por agentes especializados e skills: o plano e o relatório final devem declarar `Agentes:` e `Skills:`, usar subagentes nativos quando existirem e, em harness sem subagente nativo, assumir o papel via skill declarando a limitação.
-
-Antes de commit, push ou PR, o projeto tem uma trava de finish check: `.bota/kit/scripts/finish-check.sh --fix` aplica correções disponíveis e `.bota/kit/scripts/finish-check.sh` precisa sair com código 0 (doctor, lint, typecheck, testes, build, checks da stack e `.bota/finish-check.local.sh`). Os hooks `.bota/kit/hooks/pre-commit`, `commit-msg` e `pre-push` são ativados via `core.hooksPath`; commits seguem Conventional Commits e nunca incluem `Co-Authored-By`. O hook precisa do binário `bota` no `PATH` ou da variável `BOTA_BIN`. Em projetos criados com `--no-git`, rode `git config core.hooksPath .bota/kit/hooks` depois de inicializar o repositório ou rode `bota upgrade`.
-
-### Operações no projeto
-
-- `bota doctor [dir] [--fix] [--json]`: valida manifesto, kit gerenciado, `AGENTS.md`, placeholders, saídas de harness, symlinks, `packageManager`, arquivos de verificação, compose/Dockerfile, CI e docs de arquitetura. Detecta drift do kit e do `AGENTS.md`; `--fix` sincroniza arquivos gerenciados, recria links e corrige `packageManager` com segurança.
-- `bota verify [dir]`: mesma verificação em modo somente leitura.
-- `bota add harness <id>`: adiciona harness e regenera links/manifesto.
-- `bota add extra <id>`: adiciona `docker`, `ci`, `integration-tests`, `ui-ux` ou `security-asvs`, sincroniza kit e harnesses.
-- `bota upgrade [dir]`: sincroniza `.bota/kit` (remove arquivos obsoletos e atualiza os gerenciados), `AGENTS.md`, versão do manifesto e links de harnesses sem alterar o código do app nem customizações fora dos arquivos gerenciados. Com `--online`, consulta o npm antes e bloqueia se houver versão mais nova do CLI.
-- `bota update [--json]`: consulta o registry npm (`bota-cli/latest`), compara com a versão instalada e informa se há atualização; não instala nada sozinho. Para atualizar o CLI use `npm install -g bota-cli@latest` ou execute `npx bota-cli@latest upgrade` direto no projeto; depois disso, `bota upgrade` usa os templates da versão atualizada. O registry pode ser sobrescrito com `BOTA_REGISTRY_URL`.
-
-### Presets
-
-`--preset api|web|fullstack|cli` preenche padrões; flags explícitas vencem o preset.
-
-### Marca e apresentação
-
-- Cores semânticas, símbolos geométricos e nenhum emoji no fluxo do CLI.
-- Fallback `--plain` (ASCII, sem cor) e `--no-color`; respeita `NO_COLOR` e `TERM=dumb`.
-- Nome do pacote/CLI centralizado no manifesto e no help.
-
-## Uso
+Ideal para testar ou criar um projeto sem deixar nada instalado globalmente:
 
 ```bash
-pnpm install
-pnpm build
-node dist/src/cli.js new
+npx bota-cli@latest new
 ```
 
-Wizard interativo com setas, espaço, checkboxes e radio buttons. Ou modo não interativo:
+Também funciona com argumentos:
 
 ```bash
-# Backend (API)
-node dist/src/cli.js new \
-  --name demo-api \
-  --description "API de pedidos" \
+npx bota-cli@latest new \
+  --name minha-api \
+  --type api \
   --stack ts::nest \
   --database postgres \
   --architecture clean \
-  --yes --dry-run
+  --extras docker,ci \
+  --harnesses opencode,claude-code \
+  --yes
+```
 
-# Frontend (Web) com Tailwind e shadcn/ui
-node dist/src/cli.js new \
-  --name demo-web \
-  --stack ts::react \
+Para atualizar um projeto existente usando sempre a versão mais nova sem instalar:
+
+```bash
+npx bota-cli@latest upgrade /caminho/do/projeto
+```
+
+### Global
+
+Instale uma vez e use o comando `bota` em qualquer lugar:
+
+```bash
+npm install -g bota-cli@latest
+bota --version
+bota new
+```
+
+Com pnpm:
+
+```bash
+pnpm add -g bota-cli@latest
+bota new
+```
+
+### Local no projeto
+
+Se quiser fixar a versão do BOTA dentro de um repositório:
+
+```bash
+npm install --save-dev bota-cli
+npx bota new
+```
+
+Ou com pnpm:
+
+```bash
+pnpm add -D bota-cli
+pnpm exec bota new
+```
+
+### Rodando a partir do código-fonte
+
+Para contribuir com o BOTA:
+
+```bash
+git clone https://github.com/cafe-e-codigo/bota-cli.git
+cd bota-cli
+pnpm install
+pnpm build
+node dist/src/cli.js --version
+
+# opcional: expõe o comando `bota` apontando para este clone
+npm link
+```
+
+Requisito: Node.js `>= 22.5`.
+
+## Primeiro projeto
+
+Rode o wizard:
+
+```bash
+bota new
+```
+
+Ele pergunta nome, descrição, tipo de projeto, stack, banco, arquitetura, estilização, extras, harnesses e se o projeto deve iniciar com Git.
+
+Se preferir modo não interativo, informe as opções:
+
+```bash
+# Backend API
+bota new \
+  --name minha-api \
+  --description "API de pedidos" \
+  --type api \
+  --stack ts::nest \
+  --database postgres \
+  --architecture clean \
+  --extras docker,ci \
+  --harnesses opencode,claude-code \
+  --yes
+
+# Frontend Web com Tailwind e shadcn/ui
+bota new \
+  --name meu-site \
   --type web \
+  --stack ts::react \
   --styling tailwind \
   --ui-library shadcn \
   --yes
 
-# Monorepo com apps/api + apps/web + contracts
-node dist/src/cli.js new \
-  --name demo-mono \
+# Monorepo: apps/api + apps/web + packages/contracts
+bota new \
+  --name meu-monorepo \
   --type monorepo \
   --backend-stack ts::nest \
   --frontend-stack ts::react \
@@ -140,79 +138,205 @@ node dist/src/cli.js new \
   --extras docker,ci \
   --harnesses opencode,claude-code,antigravity \
   --yes
-
-# Preset
-node dist/src/cli.js new --name demo-full --preset fullstack --yes --dry-run
-
-# Plano legível por máquina
-node dist/src/cli.js new --name demo-web --stack ts::nuxt --type web --dry-run --json
-
-# Diagnóstico e operações
-node dist/src/cli.js doctor demo-mono
-node dist/src/cli.js doctor demo-mono --fix
-node dist/src/cli.js add harness claude-code
-node dist/src/cli.js add extra docker
-node dist/src/cli.js upgrade demo-mono
 ```
 
-Flags de `new`: `--name`, `--description`, `--preset <api|web|fullstack|cli>`, `--type <api|backend|web|frontend|monorepo|cli|lib|docs>`, `--stack`, `--backend-stack`, `--frontend-stack`, `--styling <tailwind|standard>`, `--ui-library <none|shadcn>`, `--database <none|postgres|sqlite|mongo>`, `--architecture <simple|layered|clean|ddd>`, `--extras <docker,ci,integration-tests,ui-ux,security-asvs|none>`, `--harnesses <lista|none>`, `--git/--no-git`, `--yes`, `--json`, `--dry-run`, `--smoke`, `--plain`, `--no-color`.
-
-O wizard interativo segue o fluxo: nome → descrição → estrutura → stack (ou stack do backend + stack do frontend no monorepo) → banco (somente API/monorepo, filtrado pela stack) → arquitetura → estilização (quando há frontend) → biblioteca de UI (React + Vite/Next.js com Tailwind) → extras → harnesses → git → confirmação.
-
-## Testes
+Use `--dry-run` para ver o plano sem criar arquivos:
 
 ```bash
-pnpm test          # unitários + integração rápida (sem rede)
-pnpm test:pty      # fluxos interativos em pseudo-terminal
-pnpm test:package  # npm pack + npx via tarball + instalação global isolada
-pnpm test:e2e      # instalação real de todas as stacks (rede + ferramentas)
-BOTA_E2E_STACK=react-shadcn pnpm test:e2e
-node scripts/verify-compose.mjs  # docker compose config nos perfis principais
-BOTA_E2E=1 BOTA_E2E_REQUIRE=1 BOTA_E2E_STACK=react-shadcn pnpm test:e2e
+bota new --name demo-api --type api --stack ts::nest --yes --dry-run
 ```
 
-### Validação E2E neste ambiente
+## O que o BOTA gera
 
-Já passaram em execução real neste ambiente: `nest`, `nest-postgres`, `fastapi`, `fastapi-sqlite`, `fastify`, `fastify-sqlite`, `django`, `django-postgres`, `react`, `vue`, `angular`, `next`, `nuxt`, `react-standard` (CSS padrão), `cli-ts`, `lib-python`, `docs`, `react-shadcn`, `next-shadcn` e um monorepo real `apps/api` (NestJS) + `apps/web` (React + Vite) com Postgres, Docker/CI, contratos, instalação na raiz e `docker compose config` válido. `docker compose build` também foi validado manualmente em projeto único NestJS e em monorepo workspace-aware NestJS + React com contratos.
+O projeto é criado em um diretório temporário primeiro. O gerador oficial do framework é executado ali; se algo falhar, o diretório parcial é descartado e nada é deixado no destino.
 
-- `laravel` e `symfony`: pulados localmente porque o PHP local não tem `ext-xml` (o preflight detecta `php-xml` como pré-requisito); entram na matriz do CI com `setup-php`.
-- `cli-go` e `cli-rust`: não executados localmente porque Go e Cargo não estão instalados; entram na matriz do CI com `setup-go` e `rust-toolchain`.
-- O workflow do GitHub Actions (`.github/workflows/ci.yml`) ainda não foi executado em um runner real nesta sessão.
+Depois o BOTA adiciona:
+
+- `AGENTS.md` com as regras do projeto;
+- `.bota/project.json` com o manifesto da geração;
+- `.bota/kit/` com skills, agentes, comandos, guardrails, workflows, licenças, scripts e hooks;
+- `.bota/harnesses.json` com os harnesses configurados;
+- arquivos específicos dos harnesses escolhidos;
+- banco de dados conectado de verdade, quando selecionado;
+- estrutura de arquitetura, quando selecionada;
+- extras como Docker, CI e testes de integração.
+
+### Stacks disponíveis
+
+| Tipo | Stacks |
+| --- | --- |
+| Backend API | NestJS, Fastify (TypeScript); Laravel, Symfony (PHP); FastAPI, Django (Python) |
+| Frontend Web | React + Vite, Vue + Vite, Angular, Next.js, Nuxt (TypeScript) |
+| Monorepo | qualquer backend em `apps/api` + qualquer frontend em `apps/web` + `packages/contracts` |
+| CLI / Biblioteca | TypeScript, Python, Go, Rust |
+| Documentação | Markdown |
+
+No frontend, a estilização pode ser **Tailwind CSS** (padrão) ou **CSS padrão do framework**. O **shadcn/ui** está disponível para React + Vite e Next.js com Tailwind e gera `components.json`, `src/lib/utils.ts` e o componente `button`.
+
+No monorepo, `packages/contracts` é um pacote TypeScript real com tipos compartilhados. Quando os dois lados são TypeScript/Node, o projeto usa um workspace pnpm único na raiz, com lockfile e `node_modules` compartilhados.
+
+### Bancos suportados
+
+| Stack | Bancos |
+| --- | --- |
+| NestJS, Fastify, FastAPI | `none`, `postgres`, `sqlite`, `mongo` |
+| Django | `none`, `postgres`, `sqlite` |
+| Laravel, Symfony | `none`, `postgres` |
+| Web, CLI, Biblioteca, Documentação | `none` |
+
+Projetos com banco recebem `.env.example` e `.env` local. Em monorepo, os arquivos ficam em `apps/api/` e, quando há Docker, também na raiz.
+
+### Arquitetura
+
+- `simple`: mantém a estrutura padrão do framework.
+- `layered`, `clean` e `ddd`: criam as camadas da stack, READMEs por camada, `docs/architecture/README.md` e o ADR `docs/adr/0001-architecture.md`.
+
+### Extras
+
+- `docker`: Dockerfile, `.dockerignore`, `docker-compose.yml`, `.env.example` e rede segmentada (`frontend` para web + api, `backend` para api + db, banco sem porta pública). O build usa `network: host` apenas quando `BOTA_DOCKER_BUILD_NETWORK=host`. Laravel projeto único usa Sail.
+- `ci`: workflow do GitHub Actions com install, build, test e typecheck conforme a stack.
+- `integration-tests`: pasta e guia de testes de integração.
+- `ui-ux` e `security-asvs`: incluem skills e agentes adicionais no kit do projeto.
+
+### Harnesses
+
+| Harness | Arquivos gerados |
+| --- | --- |
+| `opencode` | `AGENTS.md`, `.opencode/skills/`, `.opencode/agents/` (`mode: subagent`) e `.opencode/commands/` |
+| `claude-code` | `CLAUDE.md`, `.claude/skills/`, `.claude/agents/` e `.claude/commands/` |
+| `antigravity` | `AGENTS.md`, `.agents/rules/bota-core.md`, `.agents/skills/` e `.agents/agents/` |
+| `codex` | `AGENTS.md` e `.agents/skills/` |
+| `commandcode`, `deepcode` | fallback com `AGENTS.md` e `.agents/skills/` |
+
+Os comandos `/plan`, `/verify`, `/review` e `/ship` são gerados para OpenCode e Claude Code.
+
+## Regras que já vêm no projeto
+
+O `AGENTS.md` e o kit não são apenas documentação decorativa. Eles definem regras que o agente deve seguir:
+
+- **Planning mode**: antes de implementar, apresentar plano proporcional ao risco e aguardar aprovação explícita; mudanças em arquivos gerenciados devem ser declaradas.
+- **Agentes e skills**: rotear a tarefa por `.bota/kit/roles/ROUTING.md`, usar subagentes quando o harness suportar e declarar `Agentes:` e `Skills:` no plano e no relatório final.
+- **Finish check**: antes de commit, push ou PR, rodar `.bota/kit/scripts/finish-check.sh --fix` e depois `.bota/kit/scripts/finish-check.sh`. Se qualquer etapa falhar, o próximo passo é bloqueado.
+- **Git hooks**: `pre-commit` e `pre-push` rodam o finish check; `commit-msg` exige Conventional Commits e proíbe `Co-Authored-By`. O BOTA configura `core.hooksPath` para `.bota/kit/hooks`.
+- **Verificação**: executar os checks aplicáveis e registrar comando, código de saída e resultado.
+
+O finish check cobre `bota doctor`, lint, typecheck, testes, build e checks específicos da stack (Go, Rust, Python, PHP) quando existirem. O script precisa encontrar o binário `bota` no `PATH` ou na variável `BOTA_BIN`. Em projetos criados com `--no-git`, rode `git config core.hooksPath .bota/kit/hooks` depois de inicializar o repositório ou rode `bota upgrade`.
+
+## Comandos
+
+| Comando | O que faz |
+| --- | --- |
+| `bota new` | Cria um projeto pelo wizard interativo ou por flags |
+| `bota doctor [dir] [--fix] [--json]` | Valida manifesto, kit, `AGENTS.md`, harnesses, symlinks, `packageManager` e extras. `--fix` sincroniza arquivos gerenciados e repara o que é seguro |
+| `bota verify [dir]` | Mesma verificação do doctor, somente leitura |
+| `bota add harness <id>` | Adiciona um harness ao projeto existente e regenera links/manifesto |
+| `bota add extra <id>` | Adiciona um extra, sincroniza kit e harnesses |
+| `bota upgrade [dir] [--online]` | Sincroniza `.bota/kit`, `AGENTS.md`, manifesto, links e hooks sem alterar o código do app. `--online` bloqueia se o CLI instalado estiver desatualizado |
+| `bota update [--json]` | Consulta o npm e informa se existe versão mais nova do `bota-cli`; não instala nada sozinho |
+| `bota --help` / `bota --version` | Ajuda e versão |
+
+### Flags de `bota new`
+
+| Flag | Valores |
+| --- | --- |
+| `--name <nome>` | Nome do projeto |
+| `--description <texto>` | Descrição curta |
+| `--preset <nome>` | `api`, `web`, `fullstack` ou `cli` |
+| `--type <tipo>` | `api` (ou `backend`), `web` (ou `frontend`), `monorepo`, `cli`, `lib`, `docs` |
+| `--stack <chave>` | Stack única, por exemplo `ts::nest`, `python::fastapi`, `go::nenhum` |
+| `--backend-stack <chave>` | Stack de `apps/api` no monorepo |
+| `--frontend-stack <chave>` | Stack de `apps/web` no monorepo |
+| `--styling <modo>` | `tailwind` (padrão Web) ou `standard` |
+| `--ui-library <lib>` | `none` (padrão) ou `shadcn` |
+| `--database <db>` | `none` (padrão), `postgres`, `sqlite` ou `mongo` |
+| `--architecture <tipo>` | `simple`, `layered`, `clean` (padrão) ou `ddd` |
+| `--extras <lista>` | `docker,ci,integration-tests,ui-ux,security-asvs` ou `none` |
+| `--harnesses <lista>` | `opencode,claude-code,antigravity,codex,commandcode,deepcode` ou `none` |
+| `--git` / `--no-git` | Inicializa repositório Git; padrão: sim |
+| `--yes` | Aceita padrões e não pergunta confirmação |
+| `--dry-run` | Mostra o plano sem executar nem gravar arquivos |
+| `--smoke` | Executa smoke check após a instalação |
+| `--json` | Saída de máquina, sem prompts |
+| `--plain` / `--no-color` | Remove símbolos/cores quando necessário |
+
+## Atualizando o BOTA
+
+O BOTA tem dois níveis de atualização:
+
+1. **Atualizar o CLI**: consultar a versão publicada no npm.
+2. **Atualizar um projeto**: aplicar no projeto os templates, regras e arquivos gerenciados da versão instalada do CLI.
+
+Para verificar se há versão nova:
+
+```bash
+bota update
+```
+
+Se houver versão nova, atualize o CLI:
+
+```bash
+npm install -g bota-cli@latest
+# ou rode a versão mais nova direto no projeto
+npx bota-cli@latest upgrade /caminho/do/projeto
+```
+
+Depois, dentro do projeto:
+
+```bash
+bota upgrade
+```
+
+Para garantir que o projeto não seja migrado com um CLI antigo:
+
+```bash
+bota upgrade --online
+```
+
+Objetos fora dos arquivos gerenciados — código do app, `docker-compose.yml`, CI, contratos, `.env` e customizações — não são alterados pelo `bota upgrade`.
+
+## Desenvolvimento
+
+```bash
+pnpm install
+pnpm build
+pnpm typecheck
+pnpm test
+pnpm test:pty
+pnpm test:package
+pnpm test:e2e
+node scripts/verify-compose.mjs
+```
+
+Os testes E2E baixam geradores e dependências reais. Para rodar um stack específico:
+
+```bash
+BOTA_E2E_STACK=react-shadcn pnpm test:e2e
+```
+
+No CI, a matriz E2E cobre todas as stacks, incluindo Laravel, Symfony, Go e Rust.
+
+## Limitações conhecidas
+
+- Laravel web/full-stack, Symfony web e Django web como app único não são expostos; no monorepo eles podem entrar como backend.
+- No monorepo, o backend Laravel não usa Sail; o Docker raiz usa uma imagem PHP com `composer install` e extensões.
+- Laravel com Docker aceita apenas `none` ou `postgres`.
+- `bota add extra` não reconfigura banco nem arquitetura; essas escolhas são feitas na criação.
+- O prompt "Instalar dependências agora?" do protótipo ainda não tem um controle `--no-install`.
+- O build/execução de containers não é executado automaticamente pelo CLI; o CI valida `docker compose config` e o build foi validado manualmente.
+- CommandCode e DeepCode usam fallback para `AGENTS.md` + `.agents/skills/` até validação das convenções nativas.
 
 ## Publicação
 
-- `npm pack` / `pnpm test:package` validam o tarball.
-- `npm publish --dry-run` foi executado com sucesso localmente (sem login).
-- `.github/workflows/release.yml` só executa em tag `v*`: primeiro chama o workflow de CI completo (unitários, PTY, package, compose config e matriz E2E) e depois valida a tag contra `package.json`, `src/version.ts` e `templates/kit/catalog.json`.
-- A publicação usa o environment `npm` (com aprovação configurável no GitHub), permissions mínimas, actions pinadas por SHA e `npm publish --provenance --access public` com `NPM_TOKEN`.
-- Nome `bota-cli` consultado no registry em 2026-12-24: sem versão publicada; disponibilidade definitiva deve ser confirmada antes do publish.
-- Publicação real exige `npm login`/token da conta (bloqueado neste ambiente por ausência de autenticação), repositório remoto no GitHub e autorização explícita.
+O release é feito por tag `v*` no GitHub Actions. O workflow `.github/workflows/release.yml`:
 
-```bash
-npm login
-npm publish
-npx bota-cli@latest new
-npm install -g bota-cli && bota new
-```
+1. executa o CI completo (unitários, PTY, package, compose e matriz E2E);
+2. valida a coerência da versão em `package.json`, `src/version.ts` e `templates/kit/catalog.json`;
+3. publica no npm com provenance via `NPM_TOKEN`.
 
-## Limitações atuais
-
-- Laravel web/full-stack, Symfony web e Django web como app único não expostos; no monorepo podem entrar como backend (Laravel/Symfony/Django) com frontend Web.
-- No monorepo, o backend Laravel não usa Sail; o Docker raiz gera imagem PHP com `composer install` e extensões para `apps/api` (não validada localmente porque o PHP local não tem `ext-xml`).
-- Laravel com Docker aceita apenas `none` ou `postgres`; SQLite explícito e MongoDB não são expostos para evitar prometer configuração não conectada.
-- `bota add extra` não reconfigura banco nem arquitetura; essas escolhas são feitas na criação. `bota add` cobre harness e extra. `bota upgrade` sincroniza `.bota/kit`, `AGENTS.md`, manifesto e links de harness, remove arquivos obsoletos do kit e não altera código do app nem customizações fora dos arquivos gerenciados.
-- `bota doctor --fix` sincroniza arquivos gerenciados (`.bota/kit`, `AGENTS.md`, harnesses e manifesto) e corrige `packageManager`; arquivos de app ausentes continuam reportados como erro.
-- O workspace pnpm raiz é gerado quando ambos os lados são Node/TS; a instalação na raiz é executada pelo scaffold; em monorepo misto cada app mantém sua instalação.
-- A pergunta "Instalar dependências agora?" do protótipo continua sem controle `--no-install`: os geradores oficiais instalam dependências e o wiring de banco/UI depende disso.
-- `Docker` gera arquivos e `docker compose config` é validado por script; `docker compose build` foi validado manualmente em projeto único NestJS e em monorepo workspace-aware Nest + React com contratos, mas build/execução de containers ainda não são exercitados automaticamente pelo CLI/CI.
-- Laravel Docker usa Sail; como o PHP local não tem `ext-xml`, essa receita ainda precisa de validação E2E em CI com PHP completo.
-- Adaptadores CommandCode e DeepCode são fallback para `AGENTS.md` + `.agents/skills` até validação das convenções nativas.
-- Go e Rust foram adicionados ao catálogo, mas o E2E real deles ainda depende do CI/ferramentas locais.
+O npm pode colocar a versão em **staged publishing**; nesse caso é preciso aprovar a versão no npmjs.com com 2FA antes de ela ficar disponível como `latest`.
 
 ## Licença
 
-O BOTA é distribuído sob a licença AGPL-3.0-only; veja `LICENSE`.
+AGPL-3.0-only. Veja [LICENSE](LICENSE).
 
-## Third-party
-
-Skills e agentes adaptados de acervos externos estão documentados em `THIRD-PARTY-NOTICES.md`; cópias da licença e dos avisos ficam em `templates/kit/licenses/`.
+Avisos de terceiros e cópias das licenças do kit estão em [THIRD-PARTY-NOTICES.md](THIRD-PARTY-NOTICES.md) e `templates/kit/licenses/`.
