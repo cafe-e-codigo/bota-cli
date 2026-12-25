@@ -10,6 +10,7 @@ import {
   upgradeProject,
 } from './project-ops.js';
 import type { ExtraId } from './types.js';
+import { checkForUpdate, formatUpdateResult } from './update.js';
 import { BOTA_VERSION } from './version.js';
 import { runNewWizard, type WizardOptions } from './wizard.js';
 
@@ -94,7 +95,8 @@ Comandos:
   verify [dir]  Verifica o projeto sem alterar arquivos (somente leitura).
   add harness <id>  Adiciona um harness ao projeto existente.
   add extra <id>    Adiciona um extra ao projeto existente.
-  upgrade [dir]     Sincroniza .bota/kit, AGENTS.md, manifesto e links de harnesses; remove obsoletos sem tocar no código do app.
+  upgrade [dir]     Sincroniza .bota/kit, AGENTS.md, manifesto e links de harnesses; remove obsoletos sem tocar no código do app. --online bloqueia se houver versão mais nova do CLI.
+  update             Consulta o npm e informa se há versão mais nova do bota-cli.
 
 Flags de new:
   --name <nome>          Nome do projeto
@@ -138,6 +140,8 @@ Exemplos:
   bota add harness claude-code
   bota add extra docker
   bota upgrade
+  bota update
+  bota upgrade --online
 `;
 }
 
@@ -186,8 +190,47 @@ async function main(): Promise<void> {
     return;
   }
 
+  if (command === 'update') {
+    try {
+      const result = await checkForUpdate();
+      console.log(
+        formatUpdateResult(result, {
+          json: flags.has('--json'),
+          plain: flags.has('--plain'),
+          noColor: flags.has('--no-color'),
+        }),
+      );
+    } catch (error) {
+      console.error(error instanceof Error ? error.message : String(error));
+      process.exitCode = 1;
+    }
+    return;
+  }
+
   if (command === 'upgrade') {
     const targetDir = parsed.positionals[1] ?? process.cwd();
+    if (flags.has('--online')) {
+      try {
+        const check = await checkForUpdate();
+        if (check.updateAvailable) {
+          console.error(
+            formatUpdateResult(check, {
+              plain: flags.has('--plain'),
+              noColor: flags.has('--no-color'),
+            }),
+          );
+          process.exitCode = 1;
+          return;
+        }
+        console.log(
+          `BOTA ${check.current} está na versão mais recente (${check.latest}).`,
+        );
+      } catch (error) {
+        console.error(error instanceof Error ? error.message : String(error));
+        process.exitCode = 1;
+        return;
+      }
+    }
     try {
       const result = upgradeProject(targetDir);
       console.log(result.message);

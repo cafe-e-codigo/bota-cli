@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
-import { spawnSync } from 'node:child_process';
+import { spawn, spawnSync } from 'node:child_process';
 import fs from 'node:fs';
+import http from 'node:http';
 import os from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
@@ -26,6 +27,77 @@ function runCli(args: string[], cwd = process.cwd()): {
     stderr: result.stderr ?? '',
   };
 }
+
+test('CLI update consulta o registry configurado e exporta JSON', async () => {
+  const server = http.createServer((_request, response) => {
+    response.writeHead(200, { 'content-type': 'application/json' });
+    response.end(JSON.stringify({ name: 'bota-cli', version: '9.9.9' }));
+  });
+  await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
+  try {
+    const address = server.address();
+    assert.ok(address && typeof address === 'object');
+    const registry = `http://127.0.0.1:${address.port}`;
+    const child = spawn(process.execPath, [cli, 'update', '--json'], {
+      cwd: process.cwd(),
+      env: { ...process.env, BOTA_REGISTRY_URL: registry },
+    });
+    let stdout = '';
+    let stderr = '';
+    child.stdout.on('data', (chunk: Buffer) => {
+      stdout += chunk.toString();
+    });
+    child.stderr.on('data', (chunk: Buffer) => {
+      stderr += chunk.toString();
+    });
+    const status = await new Promise<number | null>((resolve) => {
+      child.on('close', (code) => resolve(code));
+    });
+    assert.equal(status, 0, stderr);
+    const payload = JSON.parse(stdout) as {
+      current: string;
+      latest: string;
+      updateAvailable: boolean;
+    };
+    assert.equal(payload.latest, '9.9.9');
+    assert.equal(payload.updateAvailable, true);
+  } finally {
+    await new Promise<void>((resolve) => server.close(() => resolve()));
+  }
+});
+
+test('CLI upgrade --online bloqueia quando há versão mais nova do CLI', async () => {
+  const server = http.createServer((_request, response) => {
+    response.writeHead(200, { 'content-type': 'application/json' });
+    response.end(JSON.stringify({ name: 'bota-cli', version: '9.9.9' }));
+  });
+  await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
+  try {
+    const address = server.address();
+    assert.ok(address && typeof address === 'object');
+    const registry = `http://127.0.0.1:${address.port}`;
+    const child = spawn(process.execPath, [cli, 'upgrade', '--online'], {
+      cwd: os.tmpdir(),
+      env: { ...process.env, BOTA_REGISTRY_URL: registry },
+    });
+    let stdout = '';
+    let stderr = '';
+    child.stdout.on('data', (chunk: Buffer) => {
+      stdout += chunk.toString();
+    });
+    child.stderr.on('data', (chunk: Buffer) => {
+      stderr += chunk.toString();
+    });
+    const status = await new Promise<number | null>((resolve) => {
+      child.on('close', (code) => resolve(code));
+    });
+    assert.equal(status, 1);
+    assert.match(stdout + stderr, /Nova versão disponível: 0\.1\.0 -> 9\.9\.9/);
+    assert.doesNotMatch(stdout, /Projeto atualizado/);
+  } finally {
+    await new Promise<void>((resolve) => server.close(() => resolve()));
+  }
+});
 
 test('CLI --preset fullstack monta plano de monorepo sem TTY', () => {
   const result = runCli([

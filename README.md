@@ -86,7 +86,8 @@ Antes de commit, push ou PR, o projeto tem uma trava de finish check: `.bota/kit
 - `bota verify [dir]`: mesma verificação em modo somente leitura.
 - `bota add harness <id>`: adiciona harness e regenera links/manifesto.
 - `bota add extra <id>`: adiciona `docker`, `ci`, `integration-tests`, `ui-ux` ou `security-asvs`, sincroniza kit e harnesses.
-- `bota upgrade [dir]`: sincroniza `.bota/kit` (remove arquivos obsoletos e atualiza os gerenciados), `AGENTS.md`, versão do manifesto e links de harnesses sem alterar o código do app nem customizações fora dos arquivos gerenciados.
+- `bota upgrade [dir]`: sincroniza `.bota/kit` (remove arquivos obsoletos e atualiza os gerenciados), `AGENTS.md`, versão do manifesto e links de harnesses sem alterar o código do app nem customizações fora dos arquivos gerenciados. Com `--online`, consulta o npm antes e bloqueia se houver versão mais nova do CLI.
+- `bota update [--json]`: consulta o registry npm (`bota-cli/latest`), compara com a versão instalada e informa se há atualização; não instala nada sozinho. Para atualizar o CLI use `npm install -g bota-cli@latest` ou execute `npx bota-cli@latest upgrade` direto no projeto; depois disso, `bota upgrade` usa os templates da versão atualizada. O registry pode ser sobrescrito com `BOTA_REGISTRY_URL`.
 
 ### Presets
 
