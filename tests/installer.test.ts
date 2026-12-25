@@ -454,7 +454,14 @@ test('projeto TS sincroniza lockfile após definir packageManager no overlay', (
         },
       },
     );
-    assert.ok(commands.some((cmd) => cmd[0] === 'pnpm' && cmd[1] === 'install'));
+    assert.ok(
+      commands.some(
+        (cmd) =>
+          cmd[0] === 'pnpm' &&
+          cmd[1] === 'install' &&
+          cmd.includes('--no-frozen-lockfile'),
+      ),
+    );
   } finally {
     fs.rmSync(parentDir, { recursive: true, force: true });
   }

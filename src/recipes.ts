@@ -192,7 +192,7 @@ function viteBuildCommands(
       ],
       cwd: 'staging',
     },
-    { command: 'pnpm', args: ['install'], cwd: 'project' },
+    { command: 'pnpm', args: ['install', '--no-frozen-lockfile'], cwd: 'project' },
   ];
 
   if (ctx.styling === 'tailwind') {
@@ -267,7 +267,7 @@ export const frameworkRecipes: Record<string, InstallRecipe> = {
     buildCommands: (ctx) => [
       mkdirProject(ctx),
       { command: 'pnpm', args: ['dlx', 'create-fastify@latest'], cwd: 'project' },
-      { command: 'pnpm', args: ['install'], cwd: 'project' },
+      { command: 'pnpm', args: ['install', '--no-frozen-lockfile'], cwd: 'project' },
     ],
     verify: ['package.json', 'app.js'],
     smoke: [{ command: 'pnpm', args: ['test'], cwd: 'project' }],
@@ -396,7 +396,7 @@ export const frameworkRecipes: Record<string, InstallRecipe> = {
           ],
           cwd: 'project',
         },
-        { command: 'pnpm', args: ['install'], cwd: 'project' },
+        { command: 'pnpm', args: ['install', '--no-frozen-lockfile'], cwd: 'project' },
       ];
       if (ctx.styling === 'tailwind') {
         commands.push({

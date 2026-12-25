@@ -435,7 +435,7 @@ function installMonorepoProject(
     if (workspaceAware) {
       const installSpec: CommandSpec = {
         command: 'pnpm',
-        args: ['install'],
+        args: ['install', '--no-frozen-lockfile'],
         cwd: 'project',
       };
       deps.onEvent?.({ type: 'command', spec: installSpec, cwd: rootDir });
@@ -469,7 +469,7 @@ function installMonorepoProject(
         ) {
           const installSpec: CommandSpec = {
             command: 'pnpm',
-            args: ['install'],
+            args: ['install', '--no-frozen-lockfile'],
             cwd: 'project',
           };
           deps.onEvent?.({ type: 'command', spec: installSpec, cwd: appDir });
@@ -642,7 +642,7 @@ export function installProject(
     ) {
       const installSpec: CommandSpec = {
         command: 'pnpm',
-        args: ['install'],
+        args: ['install', '--no-frozen-lockfile'],
         cwd: 'project',
       };
       deps.onEvent?.({ type: 'command', spec: installSpec, cwd: stagedProjectDir });
