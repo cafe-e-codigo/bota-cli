@@ -81,6 +81,9 @@ independently testable deliverable.
 **Spec:** [path to the spec/design doc this plan implements — the plan
 argues from the spec, so the spec travels with it; executors read both]
 
+**ADRs:** [paths to accepted ADRs that constrain this plan — executors
+must read them; write "nenhum" when none apply]
+
 ## Global Constraints
 
 [The spec's project-wide requirements — version floors, dependency limits,
@@ -166,7 +169,7 @@ Every step must contain the actual content an engineer needs. These are **plan f
 
 After writing the complete plan, look at the spec with fresh eyes and check the plan against it. This is a checklist you run yourself — not a subagent dispatch.
 
-**1. Spec coverage:** Skim each section/requirement in the spec. Can you point to a task that implements it? List any gaps.
+**1. Spec coverage:** Skim each section/requirement (`RF-*`) and acceptance criterion (`CA-*`) in the spec. Can you point to a task that implements and verifies it? List any gaps. Check each cited ADR (`ADRs:`) and confirm no task contradicts an accepted decision; if a task needs a new decision, add an ADR step with approval before implementation.
 
 **2. Placeholder scan:** Search your plan for red flags — any of the patterns from the "No Placeholders" section above. Fix them.
 

@@ -23,6 +23,7 @@ This skill establishes the standards and methodologies for documenting informati
 2. **ADR Management (Architectural Decision Records — MADR 3.0)**:
    - Record every relevant structural decision with Context, Considered Options, Decision, and Consequences (Pros/Cons).
    - Standard naming: `0001-decision-name.md`.
+   - BOTA adaptation used by generated projects: fields `Status`, `Data` and `Escopo`; sections `Contexto e problema`, `Decisão`, `Alternativas consideradas` and `Consequências` (with `Positivas` / `Negativas / trade-offs`). Status values: `Proposed`, `Accepted`, `Superseded`, `Deprecated`, `Rejected`. Accepted ADRs are immutable; changes require a new ADR that supersedes the old one, and the old status becomes `Superseded` only when the new one is accepted.
 
 3. **Traceability Matrices**:
    - Mapping between non-functional requirements (NFRs), decisions, and components.

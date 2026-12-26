@@ -189,7 +189,9 @@ Projetos com banco recebem `.env.example` e `.env` local. Em monorepo, os arquiv
 ### Arquitetura
 
 - `simple`: mantém a estrutura padrão do framework.
-- `layered`, `clean` e `ddd`: criam as camadas da stack, READMEs por camada, `docs/architecture/README.md` e o ADR `docs/adr/0001-architecture.md`.
+- `layered`, `clean` e `ddd`: criam as camadas da stack, READMEs por camada e `docs/architecture/README.md`.
+- Todos os tipos de projeto exceto `docs` recebem o ADR inicial `docs/adr/0001-architecture.md` (MADR adaptado do kit) e os índices `docs/adr/README.md` e `docs/specs/README.md`; projetos existentes são migrados pelo `bota upgrade` e pelo `bota doctor --fix`.
+- O `bota doctor` valida nome `NNNN-slug.md`, campos `Status`, seções obrigatórias, requisitos `RF-*`/critérios `CA-*` das Specs, links dos índices e arquivos não indexados.
 
 ### Extras
 
@@ -215,6 +217,7 @@ Os comandos `/plan`, `/verify`, `/review` e `/ship` são gerados para OpenCode e
 O `AGENTS.md` e o kit não são apenas documentação decorativa. Eles definem regras que o agente deve seguir:
 
 - **Planning mode**: antes de implementar, apresentar plano proporcional ao risco e aguardar aprovação explícita; mudanças em arquivos gerenciados devem ser declaradas.
+- **Decisões e especificações**: antes de planejar, ler `docs/adr/README.md` e `docs/specs/README.md` quando existirem; ADRs (MADR adaptado, seções em português) e Specs `Accepted` aplicáveis são vinculantes. Decisão arquitetural durável vira ADR; feature multi-etapas ou mudança de contrato vira Spec com `RF-*` e `CA-*`; ambos nascem como `Proposed` e viram `Accepted` após aprovação humana. Mudança de decisão exige nova ADR que superseda a anterior (a antiga vira `Superseded` quando a nova é aceita). Índices desatualizados são detectados pelo `bota doctor` e corrigidos por `--fix`.
 - **Agentes e skills**: rotear a tarefa por `.bota/kit/roles/ROUTING.md`, usar subagentes quando o harness suportar e declarar `Agentes:` e `Skills:` no plano e no relatório final.
 - **Finish check**: antes de commit, push ou PR, rodar `.bota/kit/scripts/finish-check.sh --fix` e depois `.bota/kit/scripts/finish-check.sh`. Se qualquer etapa falhar, o próximo passo é bloqueado.
 - **Git hooks**: `pre-commit` e `pre-push` rodam o finish check; `commit-msg` exige Conventional Commits e proíbe `Co-Authored-By`. O BOTA configura `core.hooksPath` para `.bota/kit/hooks`.

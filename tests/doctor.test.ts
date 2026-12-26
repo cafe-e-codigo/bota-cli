@@ -7,6 +7,7 @@ import test from 'node:test';
 import { parseStackKey } from '../src/catalog.js';
 import { doctorProject, formatDoctorResult } from '../src/doctor.js';
 import { installProject } from '../src/installer.js';
+import { upgradeProject } from '../src/project-ops.js';
 import { writeKitDirectory } from '../src/kit.js';
 import { getInstallRecipe } from '../src/recipes.js';
 import type { InstallRecipe, ProjectConfig } from '../src/types.js';
@@ -249,7 +250,13 @@ test('doctor aceita monorepo com banco sem extra docker quando apps/api tem .env
     );
     fs.writeFileSync(path.join(dir, 'apps', 'api', '.env.example'), 'DATABASE_URL=postgres://db\n');
     fs.writeFileSync(path.join(dir, 'docs', 'architecture', 'README.md'), '# Arch\n');
-    fs.writeFileSync(path.join(dir, 'docs', 'adr', '0001-architecture.md'), '# ADR\n');
+    fs.mkdirSync(path.join(dir, 'docs', 'specs'), { recursive: true });
+    fs.writeFileSync(
+      path.join(dir, 'docs', 'adr', '0001-architecture.md'),
+      '# ADR 0001\n\n- Status: Accepted\n\n## Contexto e problema\n\nTexto\n\n## Decisão\n\nTexto\n\n## Alternativas consideradas\n\n- Outra\n\n## Consequências\n\n### Positivas\n\n- Ganho\n',
+    );
+    fs.writeFileSync(path.join(dir, 'docs', 'adr', 'README.md'), '# ADRs\n\n- [0001](0001-architecture.md)\n');
+    fs.writeFileSync(path.join(dir, 'docs', 'specs', 'README.md'), '# Specs\n');
     fs.writeFileSync(
       path.join(dir, '.bota', 'project.json'),
       JSON.stringify(
@@ -297,5 +304,234 @@ test('doctor aceita monorepo com banco sem extra docker quando apps/api tem .env
     assert.equal(result.ok, true, JSON.stringify(result));
   } finally {
     fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+
+test('doctor valida índices de ADR/Spec, links e estrutura, e --fix cria índices ausentes', () => {
+  const { parentDir, projectDir } = makeProject();
+  try {
+    fs.rmSync(path.join(projectDir, 'docs', 'adr', 'README.md'));
+    fs.rmSync(path.join(projectDir, 'docs', 'specs', 'README.md'));
+    const broken = doctorProject(projectDir);
+    assert.equal(broken.ok, false);
+    assert.ok(broken.errors.some((error) => error.includes('docs/adr/README.md ausente')));
+    assert.ok(broken.errors.some((error) => error.includes('docs/specs/README.md ausente')));
+    const fixed = doctorProject(projectDir, { fix: true });
+    assert.equal(fixed.ok, true, JSON.stringify(fixed));
+    assert.equal(fs.existsSync(path.join(projectDir, 'docs', 'adr', 'README.md')), true);
+    assert.equal(fs.existsSync(path.join(projectDir, 'docs', 'specs', 'README.md')), true);
+
+    fs.writeFileSync(
+      path.join(projectDir, 'docs', 'specs', '0001-login.md'),
+      '# Spec 0001 — Login\n\n- Status: Accepted\n\n## Objetivo\n\nLogin\n\n## Requisitos\n\n- RF-001: autenticar\n\n## Critérios de aceite\n\n- CA-001: sessão criada\n',
+    );
+    const unindexed = doctorProject(projectDir);
+    assert.equal(unindexed.ok, false);
+    assert.ok(unindexed.errors.some((error) => error.includes('não indexa 0001-login.md')));
+    const indexed = doctorProject(projectDir, { fix: true });
+    assert.equal(indexed.ok, true, JSON.stringify(indexed));
+    assert.match(
+      fs.readFileSync(path.join(projectDir, 'docs', 'specs', 'README.md'), 'utf8'),
+      /\[Spec 0001 — Login\]\(0001-login\.md\)[\s\S]*Accepted/,
+    );
+
+    fs.writeFileSync(
+      path.join(projectDir, 'docs', 'adr', 'README.md'),
+      '# ADRs\n\nTexto customizado.\n\n- [quebrado](nao-existe.md)\n\n- [externo](https://example.com)\n\n- [âncora](#topo)\n',
+    );
+    fs.writeFileSync(
+      path.join(projectDir, 'docs', 'specs', '0001-login.md'),
+      '# Spec 0001 — Login\n\n- Status: Accepted\n\n## Objetivo\n\nLogin\n\n## Requisitos\n\n- RF-001: autenticar\n\n## Critérios de aceite\n\nTexto com CA-001 apenas em prosa.\n',
+    );
+    const bad = doctorProject(projectDir);
+    assert.equal(bad.ok, false);
+    assert.ok(bad.errors.some((error) => error.includes('link quebrado')));
+    assert.ok(bad.errors.some((error) => error.includes('sem critérios de aceite')));
+    assert.ok(bad.errors.some((error) => error.includes('não indexa 0001-architecture.md')));
+    const fixedIndex = doctorProject(projectDir, { fix: true });
+    assert.equal(fixedIndex.ok, false);
+    assert.match(
+      fs.readFileSync(path.join(projectDir, 'docs', 'adr', 'README.md'), 'utf8'),
+      /Texto customizado/,
+    );
+  } finally {
+    fs.rmSync(parentDir, { recursive: true, force: true });
+  }
+});
+
+test('doctor valida nome, Status, seções e listas RF/CA de ADR e Spec', () => {
+  const { parentDir, projectDir } = makeProject();
+  try {
+    fs.writeFileSync(path.join(projectDir, 'docs', 'adr', 'notas.md'), '# Notas\n');
+    fs.writeFileSync(
+      path.join(projectDir, 'docs', 'adr', '0002-invalida.md'),
+      '# ADR 0002 — Inválida\n\n## Decisão\n\nTexto\n',
+    );
+    fs.writeFileSync(
+      path.join(projectDir, 'docs', 'specs', '0002-invalida.md'),
+      '# Spec 0002 — Inválida\n\n- Status: Maybe\n\n## Objetivo\n\nX\n\n## Requisitos\n\nNenhum\n\n## Critérios de aceite\n\nTexto CA-001\n',
+    );
+    const result = doctorProject(projectDir);
+    assert.equal(result.ok, false);
+    const errors = result.errors.join('\n');
+    assert.match(errors, /docs\/adr\/notas\.md fora do padrão NNNN-slug\.md/);
+    assert.match(errors, /0002-invalida\.md sem campo Status/);
+    assert.match(errors, /0002-invalida\.md sem seção obrigatória: ## Contexto e problema/);
+    assert.match(errors, /docs\/specs\/0002-invalida\.md com Status inválido: Maybe/);
+    assert.match(errors, /0002-invalida\.md sem requisitos \(RF-\*\)/);
+    assert.match(errors, /0002-invalida\.md sem critérios de aceite \(CA-\*\)/);
+  } finally {
+    fs.rmSync(parentDir, { recursive: true, force: true });
+  }
+});
+
+test('doctor rejeita symlink ou link para fora e escapa tabela do índice', () => {
+  const { parentDir, projectDir } = makeProject();
+  try {
+    const outside = path.join(parentDir, 'fora.md');
+    fs.writeFileSync(outside, '# Fora\n');
+    fs.symlinkSync(outside, path.join(projectDir, 'docs', 'adr', '0002-link.md'));
+    fs.writeFileSync(
+      path.join(projectDir, 'docs', 'specs', 'README.md'),
+      `${fs.readFileSync(path.join(projectDir, 'docs', 'specs', 'README.md'), 'utf8')}\n[x](https://example.com "t")\n[y](#ancora)\n[fora](../../../fora.md)\n`,
+    );
+    const result = doctorProject(projectDir);
+    assert.equal(result.ok, false);
+    const errors = result.errors.join('\n');
+    assert.match(errors, /0002-link\.md não é arquivo regular/);
+    assert.match(errors, /link quebrado: \.\.\/\.\.\/\.\.\/fora\.md/);
+
+    fs.rmSync(path.join(projectDir, 'docs', 'adr', '0002-link.md'));
+    const specIndexPath = path.join(projectDir, 'docs', 'specs', 'README.md');
+    fs.writeFileSync(
+      specIndexPath,
+      fs.readFileSync(specIndexPath, 'utf8').replace('[fora](../../../fora.md)\n', ''),
+    );
+    fs.writeFileSync(
+      path.join(projectDir, 'docs', 'adr', '0002-tabela.md'),
+      '# ADR 0002 — A | B ] C\n\n- Status: **Proposed**\n- Escopo: x | y\n\n## Contexto e problema\n\nTexto\n\n## Decisão\n\nTexto\n\n## Alternativas consideradas\n\n- Outra\n\n## Consequências\n\n- Efeito\n',
+    );
+    const fixed = doctorProject(projectDir, { fix: true });
+    assert.equal(fixed.ok, true, JSON.stringify(fixed));
+    const index = fs.readFileSync(path.join(projectDir, 'docs', 'adr', 'README.md'), 'utf8');
+    assert.match(index, /A \\\| B \\\] C/);
+    assert.match(index, /x \\\| y/);
+    assert.match(index, /\| Proposed \|/);
+    const specIndex = fs.readFileSync(
+      path.join(projectDir, 'docs', 'specs', 'README.md'),
+      'utf8',
+    );
+    assert.match(specIndex, /\[x\]\(https:\/\/example\.com "t"\)/);
+    assert.match(specIndex, /\[y\]\(#ancora\)/);
+  } finally {
+    fs.rmSync(parentDir, { recursive: true, force: true });
+  }
+});
+
+test('doctor e upgrade recusam symlink em índice, ADR e diretório de documentação', () => {
+  const { parentDir, projectDir } = makeProject();
+  try {
+    const outsideAdr = path.join(parentDir, 'adr-externo.md');
+    const outsideIndex = path.join(parentDir, 'indice-externo.md');
+    fs.writeFileSync(outsideAdr, '# Externo\n');
+    fs.writeFileSync(outsideIndex, '# Índice externo\n');
+    const adrPath = path.join(projectDir, 'docs', 'adr', '0001-architecture.md');
+    const adrIndexPath = path.join(projectDir, 'docs', 'adr', 'README.md');
+    fs.rmSync(adrPath);
+    fs.rmSync(adrIndexPath);
+    fs.symlinkSync(outsideAdr, adrPath);
+    fs.symlinkSync(outsideIndex, adrIndexPath);
+    const specsDir = path.join(projectDir, 'docs', 'specs');
+    const outsideSpecs = path.join(parentDir, 'specs-externo');
+    fs.renameSync(specsDir, outsideSpecs);
+    fs.symlinkSync(outsideSpecs, specsDir);
+
+    const result = doctorProject(projectDir);
+    assert.equal(result.ok, false);
+    const errors = result.errors.join('\n');
+    assert.match(errors, /docs\/adr\/README\.md não é arquivo regular/);
+    assert.match(errors, /docs\/adr\/0001-architecture\.md não é arquivo regular/);
+    assert.match(errors, /docs\/specs não é diretório regular/);
+
+    upgradeProject(projectDir);
+    doctorProject(projectDir, { fix: true });
+    assert.equal(fs.readFileSync(outsideAdr, 'utf8'), '# Externo\n');
+    assert.equal(fs.readFileSync(outsideIndex, 'utf8'), '# Índice externo\n');
+    assert.equal(fs.existsSync(path.join(outsideSpecs, 'README.md')), true);
+  } finally {
+    fs.rmSync(parentDir, { recursive: true, force: true });
+  }
+});
+
+test('doctor e upgrade não seguem symlink pendente de índice ou ADR', () => {
+  const { parentDir, projectDir } = makeProject();
+  try {
+    const outsideAdr = path.join(parentDir, 'adr-pendente.md');
+    const outsideIndex = path.join(parentDir, 'indice-pendente.md');
+    const outsideSpecIndex = path.join(parentDir, 'specs-pendente.md');
+    const adrPath = path.join(projectDir, 'docs', 'adr', '0001-architecture.md');
+    const adrIndexPath = path.join(projectDir, 'docs', 'adr', 'README.md');
+    const specIndexPath = path.join(projectDir, 'docs', 'specs', 'README.md');
+    fs.rmSync(adrPath);
+    fs.rmSync(adrIndexPath);
+    fs.rmSync(specIndexPath);
+    fs.symlinkSync(outsideAdr, adrPath);
+    fs.symlinkSync(outsideIndex, adrIndexPath);
+    fs.symlinkSync(outsideSpecIndex, specIndexPath);
+
+    const fixed = doctorProject(projectDir, { fix: true });
+    assert.equal(fixed.ok, false);
+    upgradeProject(projectDir);
+    assert.equal(fs.existsSync(outsideAdr), false);
+    assert.equal(fs.existsSync(outsideIndex), false);
+    assert.equal(fs.existsSync(outsideSpecIndex), false);
+  } finally {
+    fs.rmSync(parentDir, { recursive: true, force: true });
+  }
+});
+
+test('doctor --fix migra ADR legado e upgradeProject cria índices ausentes', () => {
+  const first = makeProject();
+  try {
+    const { projectDir } = first;
+    fs.writeFileSync(
+      path.join(projectDir, 'docs', 'adr', '0001-architecture.md'),
+      '# ADR 0001 — Arquitetura inicial\n\n- Projeto: demo-doctor\n- Arquitetura escolhida: Clean Architecture\n- Banco de dados: Nenhum\n\nDecisão gerada pelo BOTA com base nas escolhas do projeto.\n',
+    );
+    fs.rmSync(path.join(projectDir, 'docs', 'adr', 'README.md'));
+    fs.rmSync(path.join(projectDir, 'docs', 'specs', 'README.md'));
+    const fixed = doctorProject(projectDir, { fix: true });
+    assert.equal(fixed.ok, true, JSON.stringify(fixed));
+    const adr = fs.readFileSync(
+      path.join(projectDir, 'docs', 'adr', '0001-architecture.md'),
+      'utf8',
+    );
+    assert.match(adr, /Status: Accepted/);
+    assert.match(adr, /## Contexto e problema/);
+    assert.match(adr, /Decisão gerada pelo BOTA/);
+    assert.equal(fs.existsSync(path.join(projectDir, 'docs', 'adr', 'README.md')), true);
+    assert.equal(fs.existsSync(path.join(projectDir, 'docs', 'specs', 'README.md')), true);
+  } finally {
+    fs.rmSync(first.parentDir, { recursive: true, force: true });
+  }
+
+  const second = makeProject();
+  try {
+    const { projectDir } = second;
+    fs.writeFileSync(
+      path.join(projectDir, 'docs', 'adr', '0001-architecture.md'),
+      '# ADR 0001 — Arquitetura inicial\n\n- Projeto: demo-doctor\n- Arquitetura escolhida: Clean Architecture\n- Banco de dados: Nenhum\n\nDecisão gerada pelo BOTA com base nas escolhas do projeto.\n',
+    );
+    fs.rmSync(path.join(projectDir, 'docs', 'adr', 'README.md'));
+    fs.rmSync(path.join(projectDir, 'docs', 'specs', 'README.md'));
+    const result = upgradeProject(projectDir);
+    assert.equal(result.changed, true);
+    assert.equal(fs.existsSync(path.join(projectDir, 'docs', 'adr', 'README.md')), true);
+    assert.equal(fs.existsSync(path.join(projectDir, 'docs', 'specs', 'README.md')), true);
+    const doctor = doctorProject(projectDir);
+    assert.equal(doctor.ok, true, JSON.stringify(doctor));
+  } finally {
+    fs.rmSync(second.parentDir, { recursive: true, force: true });
   }
 });

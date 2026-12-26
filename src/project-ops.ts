@@ -4,7 +4,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { renderAgentsMd } from './agents.js';
 import { parseStackKey, stackLabelFor } from './catalog.js';
-import { renderProjectExtras } from './extras.js';
+import { ensureDocsIndexes, renderProjectExtras } from './extras.js';
 import { getHarness, renderHarnesses } from './harnesses.js';
 import { syncKitExact } from './kit.js';
 import { isSafeSegment } from './paths.js';
@@ -455,6 +455,8 @@ export function upgradeProject(projectDir: string): OperationResult {
   }
   renderHarnesses(root, manifest.project.harnesses ?? [], components);
   const harnessChanged = harnessBefore !== snapshotHarnessState(root);
+  const docsChanged =
+    manifest.project.projectType !== 'docs' ? ensureDocsIndexes(root).length > 0 : false;
   const hooksChanged = configureGitHooks(root);
   const versionChanged = manifest.bota.version !== BOTA_VERSION;
   const componentsChanged =
@@ -471,6 +473,7 @@ export function upgradeProject(projectDir: string): OperationResult {
     kitChanges.length > 0 ||
     agentsChanged ||
     harnessChanged ||
+    docsChanged ||
     hooksChanged;
   const version = manifest.bota.version;
   return {

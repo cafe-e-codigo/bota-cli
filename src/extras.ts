@@ -1173,19 +1173,394 @@ function renderMonorepoCi(projectDir: string, config: ProjectConfig): string[] {
   return [target];
 }
 
+function renderAdrMarkdown(config: ProjectConfig): string {
+  const today = new Date().toISOString().slice(0, 10);
+  const arch = architectureLabelFor(config.architecture);
+  const db = databaseLabelFor(config.database);
+  const architectureAlternatives =
+    config.architecture === 'simple'
+      ? ['- Adotar uma arquitetura em camadas (`layered`, `clean` ou `ddd`), com mais separação e maior custo inicial.']
+      : [`- Adotar uma arquitetura mais simples, como \`simple\`, com menos camadas e menor custo inicial.`];
+  const databaseAlternatives =
+    config.database === 'none'
+      ? ['- Adotar um banco de dados posteriormente, registrando a escolha em nova ADR.']
+      : [
+          '- Não usar banco de dados dedicado neste momento.',
+          '- Outros bancos de dados suportados pelo BOTA, com trade-offs de operação e modelagem.',
+        ];
+  const decisionDatabase =
+    config.database === 'none'
+      ? 'Nenhum banco de dados dedicado será adotado neste momento.'
+      : `Adotar ${db} como banco de dados principal.`;
+  const consequencesPositive = [
+    `- Arquitetura ${arch} registrada e rastreável para agentes e pessoas.`,
+  ];
+  if (config.architecture !== 'simple') {
+    consequencesPositive.push(
+      '- Estrutura inicial consistente com as regras de dependência documentadas em `docs/architecture/README.md`.',
+    );
+  }
+  if (config.database !== 'none') {
+    consequencesPositive.push('- Configuração de banco de dados documentada em `.env.example` e no manifesto.');
+  }
+  const tradeoffs = ['- Uma mudança estrutural futura exige nova ADR que superseda esta.'];
+  if (config.architecture !== 'simple') {
+    tradeoffs.unshift(
+      '- Camadas e convenções adicionais exigem disciplina para evitar acoplamento indevido.',
+    );
+  }
+  return `# ADR 0001 — Arquitetura inicial
+
+- Status: Accepted
+- Data: ${today}
+- Escopo: projeto inteiro
+
+## Contexto e problema
+
+O projeto ${config.name} foi criado pelo BOTA com a arquitetura ${arch} e banco de dados ${db}. Esta decisão define a base estrutural para o desenvolvimento e pode ser alterada somente por uma nova ADR.
+
+## Decisão
+
+Adotar ${arch} como arquitetura do projeto. ${decisionDatabase}
+
+## Alternativas consideradas
+
+${architectureAlternatives.join('\n')}
+${databaseAlternatives.join('\n')}
+
+## Consequências
+
+### Positivas
+
+${consequencesPositive.join('\n')}
+
+### Negativas / trade-offs
+
+${tradeoffs.join('\n')}
+
+## Áreas afetadas
+
+- Estrutura de diretórios e camadas da aplicação.
+- Configuração de banco de dados e variáveis de ambiente.
+`;
+}
+
+function tableCell(value: string): string {
+  return value.replace(/[\r\n]+/g, ' ').replace(/\|/g, '\\|').replace(/[[\]]/g, '\\$&').trim();
+}
+
+function extractDocStatus(content: string): string {
+  const match = content.match(
+    /^\s*[-*]?\s*\*{0,2}Status\*{0,2}\s*:\s*\*{0,2}([^*\r\n]+?)\*{0,2}\s*$/im,
+  );
+  return match ? (match[1] ?? '').trim() : 'Unspecified';
+}
+
+function safeRegularFile(root: string, relative: string): string | null {
+  const segments = relative.split('/').filter(Boolean);
+  if (segments.length === 0 || segments.some((segment) => segment === '..' || segment === '.')) {
+    return null;
+  }
+  try {
+    const rootReal = fs.realpathSync(root);
+    let current = rootReal;
+    for (let index = 0; index < segments.length; index += 1) {
+      current = path.join(current, segments[index]!);
+      const stat = fs.lstatSync(current);
+      if (stat.isSymbolicLink()) return null;
+      if (index < segments.length - 1 ? !stat.isDirectory() : !stat.isFile()) return null;
+    }
+    const real = fs.realpathSync(current);
+    if (!real.startsWith(`${rootReal}${path.sep}`)) return null;
+    return current;
+  } catch {
+    return null;
+  }
+}
+
+function safeDirectory(root: string, relative: string, create: boolean): string | null {
+  const segments = relative.split('/').filter(Boolean);
+  if (segments.length === 0 || segments.some((segment) => segment === '..' || segment === '.')) {
+    return null;
+  }
+  try {
+    const rootReal = fs.realpathSync(root);
+    let current = rootReal;
+    for (const segment of segments) {
+      current = path.join(current, segment);
+      if (fs.existsSync(current)) {
+        const stat = fs.lstatSync(current);
+        if (stat.isSymbolicLink() || !stat.isDirectory()) return null;
+      } else if (create) {
+        fs.mkdirSync(current);
+      } else {
+        return null;
+      }
+    }
+    const real = fs.realpathSync(current);
+    if (!real.startsWith(`${rootReal}${path.sep}`)) return null;
+    return current;
+  } catch {
+    return null;
+  }
+}
+
+function writeNewSafeFile(dir: string, name: string, content: string): boolean {
+  const full = path.join(dir, name);
+  try {
+    fs.lstatSync(full);
+    return false;
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code !== 'ENOENT') return false;
+  }
+  try {
+    fs.writeFileSync(full, content, { encoding: 'utf8', flag: 'wx' });
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+function readRegularMarkdown(
+  projectDir: string,
+  dirRelative: string,
+  name: string,
+): string | null {
+  if (!name.endsWith('.md') || name.includes('/') || name.includes('\\')) return null;
+  const full = safeRegularFile(projectDir, `${dirRelative}/${name}`);
+  if (!full) return null;
+  try {
+    return fs.readFileSync(full, 'utf8');
+  } catch {
+    return null;
+  }
+}
+
+function safeReaddir(projectDir: string, dirRelative: string): string[] {
+  const dir = safeDirectory(projectDir, dirRelative, false);
+  if (!dir) return [];
+  try {
+    return fs.readdirSync(dir).sort();
+  } catch {
+    return [];
+  }
+}
+
+function adrTableRows(projectDir: string): string[] {
+  const rows: string[] = [];
+  for (const name of safeReaddir(projectDir, 'docs/adr')) {
+    if (!name.endsWith('.md') || name.toLowerCase() === 'readme.md') continue;
+    const content = readRegularMarkdown(projectDir, 'docs/adr', name);
+    if (content === null) continue;
+    const titleLine = content.split(/\r?\n/).find((line) => line.startsWith('# '));
+    const title = titleLine ? titleLine.replace(/^#\s+/, '').trim() : name;
+    const status = extractDocStatus(content);
+    const scopeMatch = content.match(/^\s*[-*]?\s*\*{0,2}Escopo\*{0,2}\s*:\s*([^\r\n]+)/im);
+    const scope = scopeMatch ? (scopeMatch[1] ?? '').trim() : 'não informado';
+    rows.push(
+      `| [${tableCell(title)}](${encodeURIComponent(name)}) | ${tableCell(status)} | ${tableCell(scope)} |`,
+    );
+  }
+  return rows;
+}
+
+function specTableRows(projectDir: string): string[] {
+  const rows: string[] = [];
+  for (const name of safeReaddir(projectDir, 'docs/specs')) {
+    if (!name.endsWith('.md') || name.toLowerCase() === 'readme.md') continue;
+    const content = readRegularMarkdown(projectDir, 'docs/specs', name);
+    if (content === null) continue;
+    const titleLine = content.split(/\r?\n/).find((line) => line.startsWith('# '));
+    const title = titleLine ? titleLine.replace(/^#\s+/, '').trim() : name;
+    const status = extractDocStatus(content);
+    rows.push(`| [${tableCell(title)}](${encodeURIComponent(name)}) | ${tableCell(status)} |`);
+  }
+  return rows;
+}
+
+const INDEX_START = '<!-- bota:docs-index:start -->';
+const INDEX_END = '<!-- bota:docs-index:end -->';
+
+function defaultIndexFile(
+  heading: string,
+  intro: string,
+  table: string,
+  footer: string,
+): string {
+  return `${heading}\n\n${intro}\n\n${INDEX_START}\n${table}\n${INDEX_END}\n\n${footer}\n`;
+}
+
+function upsertDocsIndex(
+  projectDir: string,
+  relative: string,
+  defaultContent: string,
+): boolean {
+  const dirRelative = relative.slice(0, relative.lastIndexOf('/'));
+  const dir = safeDirectory(projectDir, dirRelative, true);
+  if (!dir) return false;
+  const name = relative.slice(relative.lastIndexOf('/') + 1);
+  const existing = safeRegularFile(projectDir, relative);
+  if (existing === null) {
+    return writeNewSafeFile(dir, name, defaultContent);
+  }
+  let current: string;
+  try {
+    current = fs.readFileSync(existing, 'utf8');
+  } catch {
+    return false;
+  }
+  const start = defaultContent.indexOf(INDEX_START);
+  const end = defaultContent.indexOf(INDEX_END);
+  const block = defaultContent.slice(start, end + INDEX_END.length);
+  let next: string;
+  const currentStart = current.indexOf(INDEX_START);
+  const currentEnd = current.indexOf(INDEX_END);
+  if (currentStart >= 0 && currentEnd > currentStart) {
+    next = `${current.slice(0, currentStart)}${block}${current.slice(currentEnd + INDEX_END.length)}`;
+  } else {
+    next = `${current.replace(/\s*$/, '')}\n\n${block}\n`;
+  }
+  if (next === current) return false;
+  try {
+    fs.writeFileSync(existing, next, 'utf8');
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+function migrateLegacyAdr(projectDir: string): boolean {
+  const relative = 'docs/adr/0001-architecture.md';
+  const full = safeRegularFile(projectDir, relative);
+  if (!full) return false;
+  let content: string;
+  try {
+    content = fs.readFileSync(full, 'utf8');
+  } catch {
+    return false;
+  }
+  if (
+    /^\s*[-*]?\s*\*{0,2}Status\*{0,2}\s*:/im.test(content) &&
+    /^## /m.test(content)
+  ) {
+    return false;
+  }
+  if (
+    !content.startsWith('# ADR 0001') ||
+    !content.includes('Decisão gerada pelo BOTA')
+  ) {
+    return false;
+  }
+  const field = (label: string): string =>
+    content.match(new RegExp(`^\\s*[-*]\\s*${label}:\\s*([^\\r\\n]+)`, 'im'))?.[1]?.trim() ?? '';
+  const architecture = field('Arquitetura escolhida');
+  const database = field('Banco de dados');
+  const date = fs.statSync(full).mtime.toISOString().slice(0, 10);
+  const original = content
+    .trim()
+    .split(/\r?\n/)
+    .map((line) => `> ${line}`)
+    .join('\n');
+  const migrated = `# ADR 0001 — Arquitetura inicial
+
+- Status: Accepted
+- Data: ${date}
+- Escopo: projeto inteiro
+
+## Contexto e problema
+
+Registro legado gerado pelo BOTA, preservado integralmente abaixo e convertido para o formato MADR.
+
+${original}
+
+## Decisão
+
+Manter ${architecture || 'a arquitetura registrada acima'} como arquitetura e ${database || 'o banco de dados registrado acima'} como banco de dados, até que uma nova ADR decida de outra forma.
+
+## Alternativas consideradas
+
+- Reavaliar a arquitetura ou o banco de dados em uma decisão futura registrada em nova ADR.
+
+## Consequências
+
+### Positivas
+
+- Decisão original preservada e rastreável no formato MADR.
+
+### Negativas / trade-offs
+
+- Uma mudança estrutural futura exige nova ADR que superseda esta.
+`;
+  try {
+    fs.writeFileSync(full, migrated, 'utf8');
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+export function ensureDocsIndexes(projectDir: string): string[] {
+  const changed: string[] = [];
+  if (migrateLegacyAdr(projectDir)) {
+    changed.push('docs/adr/0001-architecture.md');
+  }
+  const adrRows = adrTableRows(projectDir);
+  if (
+    upsertDocsIndex(
+      projectDir,
+      'docs/adr/README.md',
+      defaultIndexFile(
+        '# ADRs — decisões arquiteturais',
+        'Decisões arquiteturais duráveis do projeto, no formato MADR adaptado do kit do BOTA (seções `Contexto e problema`, `Decisão`, `Alternativas consideradas` e `Consequências`). ADRs com status `Accepted` são vinculantes: quem planeja, executa ou revisa deve segui-las. Para mudar uma decisão, crie uma nova ADR que superseda a anterior e peça aprovação humana; a ADR antiga passa a `Superseded` quando a nova for aceita. Não edite uma decisão `Accepted`.',
+        adrRows.length > 0
+          ? '| ADR | Status | Escopo |\n| --- | --- | --- |\n' + adrRows.join('\n')
+          : 'Nenhuma ADR registrada ainda.',
+        'Use o formato e as referências da skill `.bota/kit/skills/architecture-documentation/SKILL.md`.',
+      ),
+    )
+  ) {
+    changed.push('docs/adr/README.md');
+  }
+
+  const specRows = specTableRows(projectDir);
+  if (
+    upsertDocsIndex(
+      projectDir,
+      'docs/specs/README.md',
+      defaultIndexFile(
+        '# Specs — especificações de trabalho',
+        'Especificações de features multi-etapas ou mudanças de contrato/interface. Specs com status `Accepted` são o contrato de execução e revisão; nascem como `Proposed` e viram `Accepted` após aprovação humana. Alterações relevantes exigem aprovação humana.',
+        specRows.length > 0
+          ? '| Spec | Status |\n| --- | --- |\n' + specRows.join('\n')
+          : 'Nenhuma spec registrada ainda.',
+        'Template: `.bota/kit/skills/planning-mode/references/spec-template.md`.',
+      ),
+    )
+  ) {
+    changed.push('docs/specs/README.md');
+  }
+  return changed;
+}
+
 function renderArchitectureDoc(
   projectDir: string,
   config: ProjectConfig,
 ): string[] {
   if (config.projectType === 'docs') return [];
+  const written: string[] = [];
   const target = 'docs/adr/0001-architecture.md';
-  if (fs.existsSync(path.join(projectDir, target))) return [];
-  write(
-    projectDir,
-    target,
-    `# ADR 0001 — Arquitetura inicial\n\n- Projeto: ${config.name}\n- Arquitetura escolhida: ${architectureLabelFor(config.architecture)}\n- Banco de dados: ${databaseLabelFor(config.database)}\n\nDecisão gerada pelo BOTA na criação do projeto. Atualize este registro quando a arquitetura evoluir.\n`,
-  );
-  return [target];
+  const adrDir = safeDirectory(projectDir, 'docs/adr', true);
+  if (adrDir) {
+    try {
+      if (writeNewSafeFile(adrDir, '0001-architecture.md', renderAdrMarkdown(config))) {
+        written.push(target);
+      }
+    } catch {
+      // falha de escrita é reportada pelo doctor; não segue symlink
+    }
+  }
+  written.push(...ensureDocsIndexes(projectDir));
+  return written;
 }
 
 function renderIntegrationTestsDoc(

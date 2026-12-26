@@ -22,8 +22,20 @@ Antes de implementar qualquer mudança de código, configuração, contrato, doc
 
 1. abra o modo de planejamento;
 2. descreva o plano de forma proporcional ao risco;
-3. aguarde aprovação explícita antes de editar arquivos, rodar comandos mutáveis ou delegar trabalho;
+3. aguarde aprovação explícita antes de editar arquivos, rodar comandos mutáveis ou delegar trabalho; a única exceção são rascunhos de ADR/Spec (`Status: Proposed`) e a atualização dos índices, descritos no plano, para revisão humana;
 4. declare no plano mudanças em `.bota/kit/`, `AGENTS.md`, `.bota/project.json` ou arquivos gerenciados; `bota upgrade` e `bota add` podem regenerá-los.
+
+### Decisões e especificações
+
+Antes de planejar ou implementar, leia `docs/adr/README.md` e `docs/specs/README.md` **quando existirem** e trate ADRs e Specs com status `Accepted` que afetam a área como vinculantes.
+
+1. Escolha o artefato proporcional ao risco: mudança pequena dispensa arquivo; decisão arquitetural, de contrato ou padrão durável exige ADR em `docs/adr/NNNN-slug.md` (MADR); feature multi-etapas ou mudança de contrato/interface exige Spec em `docs/specs/NNNN-slug.md` com requisitos `RF-*` e critérios de aceite `CA-*`.
+2. Registre no plano os caminhos em `Spec:` e `ADRs:` (ou `nenhum`). Atualize sempre o índice (`docs/adr/README.md` ou `docs/specs/README.md`) ao criar ou alterar o status de um artefato.
+3. Ciclo de vida: ADR e Spec nascem como `Proposed` (podem ser criadas no planejamento); após aprovação humana passam a `Accepted`. Para mudar uma decisão, crie nova ADR `Proposed` que superseda a anterior; quando a nova for aceita, a antiga passa a `Superseded`. Spec revisada mantém histórico no Git ou por nova versão aprovada. ADR ou Spec aceita não pode ser ignorada nem alterada em silêncio; se o pedido humano conflitar, reabra o planejamento e proponha a emenda antes de implementar.
+4. Se uma decisão arquitetural nova surgir durante a execução, pare e reabra o planejamento: registre a ADR `Proposed`, peça aprovação humana e só continue depois que ela for `Accepted`.
+5. PRD e RFC são insumos opcionais; não substituem ADR nem Spec.
+
+Detalhes em `.bota/kit/workflows/planning-mode.md`, `.bota/kit/guardrails/planning-mode.md` e `.bota/kit/skills/planning-mode/references/spec-template.md`.
 
 ### Agentes especializados e skills
 

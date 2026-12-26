@@ -4,6 +4,7 @@ import path from 'node:path';
 import { renderAgentsMd } from './agents.js';
 import { getHarness, renderHarnesses } from './harnesses.js';
 import { matchesPattern } from './installer.js';
+import { ensureDocsIndexes } from './extras.js';
 import { formatKitDrift, kitDrift } from './kit.js';
 import { isSafeSegment, resolveInside } from './paths.js';
 import { upgradeProject } from './project-ops.js';
@@ -172,6 +173,250 @@ function fixPackageManager(projectDir: string, paths: string[], fixed: string[])
       fixed.push(`packageManager atualizado em ${relative}`);
     } catch {
       // package.json inválido é reportado pela verificação
+    }
+  }
+}
+
+const DOC_FILE_PATTERN = /^\d{4}-[a-z0-9]+(?:-[a-z0-9]+)*\.md$/;
+
+function parseIndexLinks(
+  filePath: string,
+  content: string,
+): Array<{ raw: string; target: string }> {
+  const links: Array<{ raw: string; target: string }> = [];
+  const pattern =
+    /\[(?:\\.|[^\]\\])*\]\(\s*(?:<([^>]+)>|([^)\s]+))(?:\s+(?:"[^"]*"|'[^']*'))?\s*\)/g;
+  for (const match of content.matchAll(pattern)) {
+    const raw = (match[1] ?? match[2] ?? '').trim();
+    if (!raw) continue;
+    if (/^[a-z][a-z0-9+.-]*:/i.test(raw) || raw.startsWith('#') || raw.startsWith('//')) {
+      continue;
+    }
+    const withoutSuffix = raw.split('#')[0]?.split('?')[0] ?? '';
+    if (!withoutSuffix) continue;
+    let decoded = withoutSuffix;
+    try {
+      decoded = decodeURIComponent(withoutSuffix);
+    } catch {
+      // mantém o texto original para reportar link inválido
+    }
+    if (path.isAbsolute(decoded)) {
+      links.push({ raw, target: path.resolve(decoded) });
+      continue;
+    }
+    links.push({
+      raw,
+      target: path.resolve(path.dirname(filePath), decoded),
+    });
+  }
+  return links;
+}
+
+function isRegularFileInside(root: string, target: string): boolean {
+  try {
+    if (!fs.lstatSync(target).isFile()) return false;
+    const rootReal = fs.realpathSync(root);
+    const targetReal = fs.realpathSync(target);
+    return targetReal.startsWith(`${rootReal}${path.sep}`);
+  } catch {
+    return false;
+  }
+}
+
+function safeExistingDocDir(root: string, relative: string): string | null {
+  const segments = relative.split('/').filter(Boolean);
+  if (segments.length === 0 || segments.some((segment) => segment === '..' || segment === '.')) {
+    return null;
+  }
+  try {
+    const rootReal = fs.realpathSync(root);
+    let current = rootReal;
+    for (const segment of segments) {
+      current = path.join(current, segment);
+      const stat = fs.lstatSync(current);
+      if (stat.isSymbolicLink() || !stat.isDirectory()) return null;
+    }
+    const real = fs.realpathSync(current);
+    if (!real.startsWith(`${rootReal}${path.sep}`)) return null;
+    return current;
+  } catch {
+    return null;
+  }
+}
+
+function safeExistingDocFile(root: string, relative: string): string | null {
+  const segments = relative.split('/').filter(Boolean);
+  if (segments.length === 0 || segments.some((segment) => segment === '..' || segment === '.')) {
+    return null;
+  }
+  try {
+    const rootReal = fs.realpathSync(root);
+    let current = rootReal;
+    for (let index = 0; index < segments.length; index += 1) {
+      current = path.join(current, segments[index]!);
+      const stat = fs.lstatSync(current);
+      if (stat.isSymbolicLink()) return null;
+      if (index < segments.length - 1 ? !stat.isDirectory() : !stat.isFile()) return null;
+    }
+    const real = fs.realpathSync(current);
+    if (!real.startsWith(`${rootReal}${path.sep}`)) return null;
+    return current;
+  } catch {
+    return null;
+  }
+}
+
+function validateDocsIndex(
+  root: string,
+  relative: string,
+  dirRelative: string,
+  errors: string[],
+  warnings: string[],
+): void {
+  const filePath = path.join(root, relative);
+  if (!fs.existsSync(filePath)) return;
+  const safeFile = safeExistingDocFile(root, relative);
+  if (!safeFile) {
+    errors.push(`${relative} não é arquivo regular (symlink ou diretório)`);
+    return;
+  }
+  let content: string;
+  try {
+    content = fs.readFileSync(safeFile, 'utf8');
+  } catch {
+    errors.push(`${relative} não pôde ser lido`);
+    return;
+  }
+  if (!content.includes('<!-- bota:docs-index:start -->')) {
+    warnings.push(
+      `${relative} sem bloco gerenciado do BOTA; bota doctor --fix adicionará o índice gerenciado`,
+    );
+  }
+  const links = parseIndexLinks(safeFile, content);
+  const indexedTargets = new Set<string>();
+  for (const link of links) {
+    if (
+      !link.target.startsWith(`${path.resolve(root)}${path.sep}`) ||
+      !isRegularFileInside(root, link.target)
+    ) {
+      errors.push(`${relative} contém link quebrado: ${link.raw}`);
+      continue;
+    }
+    indexedTargets.add(path.resolve(link.target));
+  }
+  if (!fs.existsSync(path.join(root, dirRelative))) return;
+  const dir = safeExistingDocDir(root, dirRelative);
+  if (!dir) return;
+  let names: string[];
+  try {
+    names = fs.readdirSync(dir).sort();
+  } catch {
+    errors.push(`${dirRelative} não pôde ser listado`);
+    return;
+  }
+  for (const name of names) {
+    if (!name.endsWith('.md') || name.toLowerCase() === 'readme.md') continue;
+    const full = path.resolve(dir, name);
+    if (isRegularFileInside(root, full) && !indexedTargets.has(full)) {
+      errors.push(`${relative} não indexa ${name}`);
+    }
+  }
+}
+
+function docStatus(content: string): string | null {
+  const match = content.match(
+    /^\s*[-*]?\s*\*{0,2}Status\*{0,2}\s*:\s*\*{0,2}([^*\r\n]+?)\*{0,2}\s*$/im,
+  );
+  return match ? (match[1] ?? '').trim() : null;
+}
+
+function validateDocFiles(
+  root: string,
+  dirRelative: string,
+  kind: 'adr' | 'spec',
+  errors: string[],
+): void {
+  const dir = path.join(root, dirRelative);
+  if (!fs.existsSync(dir)) return;
+  const safeDir = safeExistingDocDir(root, dirRelative);
+  if (!safeDir) {
+    errors.push(`${dirRelative} não é diretório regular (symlink ou arquivo)`);
+    return;
+  }
+  let names: string[];
+  try {
+    names = fs.readdirSync(safeDir).sort();
+  } catch {
+    errors.push(`${dirRelative} não pôde ser listado`);
+    return;
+  }
+  const allowedStatuses =
+    kind === 'adr'
+      ? ['proposed', 'accepted', 'superseded', 'deprecated', 'rejected']
+      : ['proposed', 'accepted', 'superseded', 'deprecated'];
+  for (const name of names) {
+    if (!name.endsWith('.md') || name.toLowerCase() === 'readme.md') continue;
+    const relative = `${dirRelative}/${name}`;
+    if (name.includes('/') || name.includes('\\')) continue;
+    const full = safeExistingDocFile(root, relative);
+    if (!full) {
+      errors.push(`${relative} não é arquivo regular (symlink ou diretório)`);
+      continue;
+    }
+    if (!DOC_FILE_PATTERN.test(name)) {
+      errors.push(`${relative} fora do padrão NNNN-slug.md`);
+      continue;
+    }
+    let content: string;
+    try {
+      content = fs.readFileSync(full, 'utf8');
+    } catch {
+      errors.push(`${relative} não pôde ser lido`);
+      continue;
+    }
+    if (!/^# /m.test(content)) {
+      errors.push(`${relative} sem título (#)`);
+    }
+    const status = docStatus(content);
+    if (status === null) {
+      errors.push(`${relative} sem campo Status`);
+    } else if (!allowedStatuses.includes(status.toLowerCase())) {
+      errors.push(`${relative} com Status inválido: ${status}`);
+    }
+    if (!/^## /m.test(content)) {
+      errors.push(`${relative} sem seções (##)`);
+    }
+    if (kind === 'adr') {
+      for (const section of [
+        'Contexto e problema',
+        'Decisão',
+        'Alternativas consideradas',
+        'Consequências',
+      ]) {
+        const sectionPattern = new RegExp(
+          `^##\\s+${section.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}\\s*$`,
+          'im',
+        );
+        if (!sectionPattern.test(content)) {
+          errors.push(`${relative} sem seção obrigatória: ## ${section}`);
+        }
+      }
+    } else {
+      for (const section of ['Objetivo', 'Requisitos', 'Critérios de aceite']) {
+        const sectionPattern = new RegExp(
+          `^##\\s+${section.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}\\s*$`,
+          'im',
+        );
+        if (!sectionPattern.test(content)) {
+          errors.push(`${relative} sem seção obrigatória: ## ${section}`);
+        }
+      }
+      if (!/^\s*[-*]\s+\*{0,2}RF-\d+\*{0,2}\s*:/m.test(content)) {
+        errors.push(`${relative} sem requisitos (RF-*)`);
+      }
+      if (!/^\s*[-*]\s+\*{0,2}CA-\d+\*{0,2}\s*:/m.test(content)) {
+        errors.push(`${relative} sem critérios de aceite (CA-*)`);
+      }
     }
   }
 }
@@ -378,6 +623,16 @@ export function doctorProject(
     if (!fs.existsSync(path.join(root, 'docs', 'adr', '0001-architecture.md'))) {
       errors.push('docs/adr/0001-architecture.md ausente');
     }
+    if (!fs.existsSync(path.join(root, 'docs', 'adr', 'README.md'))) {
+      errors.push('docs/adr/README.md ausente');
+    }
+    if (!fs.existsSync(path.join(root, 'docs', 'specs', 'README.md'))) {
+      errors.push('docs/specs/README.md ausente');
+    }
+    validateDocsIndex(root, 'docs/adr/README.md', 'docs/adr', errors, warnings);
+    validateDocsIndex(root, 'docs/specs/README.md', 'docs/specs', errors, warnings);
+    validateDocFiles(root, 'docs/adr', 'adr', errors);
+    validateDocFiles(root, 'docs/specs', 'spec', errors);
   }
 
   const extras = project.extras ?? [];
@@ -413,6 +668,12 @@ export function doctorProject(
   if (options.fix) {
     if (errors.some((error) => error.includes('packageManager')) || pkgPaths.length > 0) {
       fixPackageManager(root, pkgPaths, fixed);
+    }
+    if (project.projectType !== 'docs') {
+      const docsFixed = ensureDocsIndexes(root);
+      if (docsFixed.length > 0) {
+        fixed.push(`Documentação sincronizada: ${docsFixed.join(', ')}`);
+      }
     }
     const kitExists = fs.existsSync(path.join(root, '.bota', 'kit', 'skills'));
     try {

@@ -180,6 +180,21 @@ test('instalação bem-sucedida cria overlay e registra componentes', () => {
     assert.match(agents, /TypeScript \+ Node · NestJS/);
     assert.match(agents, /Biblioteca de UI: nenhuma/);
     assert.match(agents, /Planning mode/);
+    assert.match(agents, /Decisões e especificações/);
+    assert.match(agents, /docs\/adr\/README\.md/);
+    assert.match(agents, /docs\/specs\/README\.md/);
+    const specTemplate = path.join(
+      projectDir,
+      '.bota',
+      'kit',
+      'skills',
+      'planning-mode',
+      'references',
+      'spec-template.md',
+    );
+    assert.equal(fs.existsSync(specTemplate), true);
+    assert.match(fs.readFileSync(specTemplate, 'utf8'), /RF-001/);
+    assert.match(fs.readFileSync(specTemplate, 'utf8'), /CA-001/);
     assert.match(agents, /Agentes especializados e skills/);
     assert.match(agents, /specialist-routing/);
     assert.match(agents, /registre no plano e no relatório final `Agentes:` e `Skills:`/);

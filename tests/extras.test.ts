@@ -38,7 +38,25 @@ test('extras Docker geram Dockerfile, compose com Postgres, env e CI', () => {
     assert.ok(files.includes('docker-compose.yml'));
     assert.ok(files.includes('.github/workflows/ci.yml'));
     assert.ok(files.includes('docs/adr/0001-architecture.md'));
+    assert.ok(files.includes('docs/adr/README.md'));
+    assert.ok(files.includes('docs/specs/README.md'));
     assert.ok(files.includes('tests/integration/README.md'));
+
+    const adr = fs.readFileSync(path.join(dir, 'docs', 'adr', '0001-architecture.md'), 'utf8');
+    assert.match(adr, /Status: Accepted/);
+    assert.match(adr, /## Contexto e problema/);
+    assert.match(adr, /## Decisão/);
+    assert.match(adr, /## Alternativas consideradas/);
+    assert.match(adr, /## Consequências/);
+    const adrIndex = fs.readFileSync(path.join(dir, 'docs', 'adr', 'README.md'), 'utf8');
+    assert.match(adrIndex, /\[ADR 0001 — Arquitetura inicial\]\(0001-architecture\.md\)/);
+    assert.match(adrIndex, /Accepted/);
+    const specIndex = fs.readFileSync(path.join(dir, 'docs', 'specs', 'README.md'), 'utf8');
+    assert.match(specIndex, /spec-template\.md/);
+    assert.equal(
+      fs.existsSync(path.join(dir, '.bota', 'kit', 'skills', 'planning-mode', 'references', 'spec-template.md')),
+      false,
+    );
 
     const compose = fs.readFileSync(path.join(dir, 'docker-compose.yml'), 'utf8');
     assert.match(compose, /image: postgres:17-alpine/);
@@ -107,7 +125,7 @@ test('Laravel delegado ao Sail não recebe Dockerfile genérico', () => {
       config({ stackKey: 'php::laravel', projectType: 'api', styling: null, database: 'postgres', extras: ['docker'] }),
       parseStackKey('php::laravel', 'api'),
     );
-    assert.deepEqual(files, ['.gitignore', 'docs/adr/0001-architecture.md']);
+    assert.deepEqual(files, ['.gitignore', 'docs/adr/0001-architecture.md', 'docs/adr/README.md', 'docs/specs/README.md']);
     assert.equal(fs.existsSync(path.join(dir, 'Dockerfile')), false);
   } finally {
     fs.rmSync(dir, { recursive: true, force: true });
@@ -219,7 +237,7 @@ test('extra docker não gera containers para CLI', () => {
       config({ stackKey: 'ts::nenhum', projectType: 'cli', styling: null, database: 'none', extras: ['docker'] }),
       parseStackKey('ts::nenhum', 'cli'),
     );
-    assert.deepEqual(files, ['.gitignore', 'docs/adr/0001-architecture.md']);
+    assert.deepEqual(files, ['.gitignore', 'docs/adr/0001-architecture.md', 'docs/adr/README.md', 'docs/specs/README.md']);
     assert.equal(fs.existsSync(path.join(dir, 'Dockerfile')), false);
   } finally {
     fs.rmSync(dir, { recursive: true, force: true });
@@ -445,6 +463,26 @@ test('monorepo workspace gera .dockerignore raiz e rejeita nome de pacote insegu
       () => renderProjectExtras(dir, mono, parseStackKey('ts::react', 'web')),
       /Nome de pacote inválido/,
     );
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('extras não seguem symlink pendente ao criar ADR inicial', () => {
+  const dir = tempProject();
+  try {
+    const outside = path.join(dir, '..', 'bota-fora-adr.md');
+    fs.rmSync(outside, { force: true });
+    fs.mkdirSync(path.join(dir, 'docs', 'adr'), { recursive: true });
+    fs.symlinkSync(outside, path.join(dir, 'docs', 'adr', '0001-architecture.md'));
+    const files = renderProjectExtras(
+      dir,
+      config({ projectType: 'api', stackKey: 'ts::nest', styling: null, extras: [] }),
+      parseStackKey('ts::nest', 'api'),
+    );
+    assert.equal(files.includes('docs/adr/0001-architecture.md'), false);
+    assert.equal(fs.existsSync(outside), false);
+    fs.rmSync(outside, { force: true });
   } finally {
     fs.rmSync(dir, { recursive: true, force: true });
   }
