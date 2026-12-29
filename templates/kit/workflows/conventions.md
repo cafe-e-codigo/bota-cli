@@ -3,7 +3,8 @@
 - Artefatos temporários de planejamento ficam em `docs/temp/` (por exemplo, `docs/temp/plans/YYYY-MM-DD-<feature>.md`).
 - Decisões arquiteturais duráveis ficam em `docs/adr/NNNN-slug.md` e são indexadas em `docs/adr/README.md`; nascem como `Proposed` e passam a `Accepted` após aprovação humana.
 - Especificações de trabalho ficam em `docs/specs/NNNN-slug.md` e são indexadas em `docs/specs/README.md`; nascem como `Proposed` e passam a `Accepted` após aprovação humana.
-- Sempre que criar ou alterar o status de uma ADR/Spec, atualize o índice correspondente; `bota doctor` verifica links e arquivos não indexados.
+- Sempre que criar ou alterar o status de uma ADR/Spec, atualize o índice correspondente; `bota doctor` verifica links e arquivos não indexados e `bota docs sync` sincroniza índices e falha se links, status, seções ou RF/CA estiverem inconsistentes.
+- Relatórios de fatia podem partir de `bota report <slug> [--base <ref>]`, que grava rascunho em `docs/temp/reports/` com contagens obtidas por comando, arquivos alterados e matriz RF/CA → testes; achados e decisões continuam exigindo julgamento humano.
 - A fonte canônica do kit no projeto é `.bota/kit/`.
 - A autoridade e o roteamento de papéis estão em `.bota/kit/roles/ROUTING.md`.
 - Guardrails ficam em `.bota/kit/guardrails/`; guidelines em `.bota/kit/guidelines/`.

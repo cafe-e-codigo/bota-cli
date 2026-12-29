@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { spawnSync } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -211,6 +212,99 @@ test(
       assert.deepEqual(fs.readdirSync(parentDir), [name]);
       void apiRecipe;
       void webRecipe;
+    } finally {
+      fs.rmSync(parentDir, { recursive: true, force: true });
+    }
+  },
+);
+
+test(
+  'E2E real: monorepo-clean-clone',
+  {
+    skip: !enabled
+      ? 'Defina BOTA_E2E=1 para rodar os testes E2E reais'
+      : filter && filter !== 'monorepo-clean-clone'
+        ? `Filtrado por BOTA_E2E_STACK=${filter}`
+        : false,
+    timeout: 600_000,
+  },
+  (t) => {
+    const required = ['node', 'pnpm', 'git'];
+    const missingTools = required.filter((tool) => !toolExists(tool));
+    if (missingTools.length > 0) {
+      if (process.env.BOTA_E2E_REQUIRE === '1') {
+        assert.fail(`Pré-requisitos ausentes neste ambiente: ${missingTools.join(', ')}`);
+      }
+      t.skip(`Pré-requisitos ausentes neste ambiente: ${missingTools.join(', ')}`);
+      return;
+    }
+
+    const parentDir = fs.mkdtempSync(path.join(os.tmpdir(), 'bota-e2e-clean-clone-'));
+    try {
+      const name = 'e2e-monorepo-clean-clone';
+      const result = installProject(
+        {
+          parentDir,
+          config: {
+            name,
+            description: 'Monorepo E2E clone limpo',
+            stackKey: 'ts::nest',
+            projectType: 'monorepo',
+            styling: 'tailwind',
+            uiLibrary: 'none',
+            database: 'none',
+            architecture: 'clean',
+            extras: ['ci'],
+            harnesses: ['opencode'],
+            gitInit: false,
+            monorepo: {
+              apiStackKey: 'ts::nest',
+              webStackKey: 'ts::react',
+            },
+          },
+        },
+        { captureOutput: true, runSmoke: true },
+      );
+      const projectDir = result.projectDir;
+      const git = (args: string[], cwd: string) =>
+        spawnSync('git', args, { cwd, encoding: 'utf8' });
+      assert.equal(git(['init', '--quiet'], projectDir).status, 0);
+      assert.equal(git(['add', '-A'], projectDir).status, 0);
+      assert.equal(
+        git(
+          [
+            '-c',
+            'user.name=E2E',
+            '-c',
+            'user.email=e2e@example.com',
+            'commit',
+            '--quiet',
+            '--no-verify',
+            '-m',
+            'chore: init',
+          ],
+          projectDir,
+        ).status,
+        0,
+      );
+
+      const cloneDir = path.join(parentDir, 'clone');
+      const cloned = git(['clone', '--quiet', projectDir, cloneDir], parentDir);
+      assert.equal(cloned.status, 0, cloned.stderr);
+      assert.equal(fs.existsSync(path.join(cloneDir, 'node_modules')), false);
+      assert.equal(fs.existsSync(path.join(cloneDir, 'apps', 'api', 'node_modules')), false);
+      assert.equal(fs.existsSync(path.join(cloneDir, 'apps', 'web', 'node_modules')), false);
+      assert.equal(fs.existsSync(path.join(cloneDir, 'packages', 'contracts', 'dist')), false);
+
+      const env = { ...process.env, CI: '1' };
+      const runPnpm = (args: string[]) =>
+        spawnSync('pnpm', args, { cwd: cloneDir, encoding: 'utf8', env });
+      const install = runPnpm(['install', '--frozen-lockfile']);
+      assert.equal(install.status, 0, install.stdout + install.stderr);
+      for (const script of ['typecheck', 'test', 'build']) {
+        const ran = runPnpm(['run', script]);
+        assert.equal(ran.status, 0, `${script}\n${ran.stdout}\n${ran.stderr}`);
+      }
     } finally {
       fs.rmSync(parentDir, { recursive: true, force: true });
     }

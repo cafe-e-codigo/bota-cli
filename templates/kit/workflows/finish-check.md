@@ -9,7 +9,7 @@ Trava obrigatória antes de commit, push ou abertura de PR:
 5. **Registrar**: informe no relatório o comando executado, o código de saída e o resultado.
 
 Perfis e cache:
-- `--quick` (hook pre-commit): doctor, `format:check`, `lint`, `typecheck` e testes; não roda `build`. Alterações apenas em documentação (`docs/` ou `*.md`) pulam os checks de código.
+- `--quick` (hook pre-commit): doctor, `format:check`, `lint`, `typecheck` e testes dos apps afetados quando o runner permite (fallback para a suíte do pacote quando a mudança é raiz, lockfile ou pacote compartilhado); não roda `build`. Alterações apenas em documentação (`docs/` ou `*.md`) pulam os checks de código.
 - `--full` (hook pre-push e CI): bateria completa, incluindo `build` e checagens de stack.
 - O hash da árvore Git indexada (`git write-tree`) é gravado em `.bota/tmp/verified-tree-quick` ou `.bota/tmp/verified-tree-full`; se a árvore não mudou, o perfil é reutilizado do cache.
 - O script reporta o tempo de cada etapa e o tempo total.

@@ -3,6 +3,7 @@ import {
   doctorProject,
   formatDoctorResult,
 } from './doctor.js';
+import { docsSync, generateReport } from './docs.js';
 import { harnesses as HARNESSES } from './harnesses.js';
 import {
   addExtra,
@@ -39,6 +40,7 @@ const VALUE_FLAGS = new Set([
   '--architecture',
   '--extras',
   '--harnesses',
+  '--base',
 ]);
 
 function parseArgs(argv: string[]): ParsedArgs {
@@ -97,6 +99,8 @@ Comandos:
   new        Abre o wizard (ou roda em modo não interativo) e instala o framework escolhido em staging antes de promover o projeto.
   doctor [dir]  Verifica manifesto, kit, AGENTS.md, harnesses, symlinks, packageManager, extras e arquivos do BOTA fora do Git; --fix sincroniza arquivos gerenciados e repara o que é seguro; --adopt lista e adiciona ao Git os artefatos do BOTA ainda não rastreados.
   verify [dir]  Verifica o projeto sem alterar arquivos (somente leitura).
+  docs sync [dir]  Sincroniza índices de ADR/Spec e falha se links, status, seções ou RF/CA estiverem inconsistentes.
+  report <slug> [dir]  Gera rascunho de relatório em docs/temp/reports com contagens verificadas por comando e matriz RF/CA → testes; opções: --base <ref>, --force.
   add harness <id>  Adiciona um harness ao projeto existente.
   add extra <id>    Adiciona um extra ao projeto existente.
   upgrade [dir]     Sincroniza .bota/kit, AGENTS.md, manifesto e links de harnesses; remove obsoletos sem tocar no código do app. --online bloqueia se houver versão mais nova do CLI.
@@ -146,6 +150,8 @@ Exemplos:
   bota doctor
   bota doctor --fix
   bota doctor --adopt
+  bota docs sync
+  bota report minha-fatia --base main
   bota add harness claude-code
   bota add extra docker
   bota upgrade
@@ -243,6 +249,54 @@ async function main(): Promise<void> {
     try {
       const result = upgradeProject(targetDir);
       console.log(result.message);
+    } catch (error) {
+      console.error(error instanceof Error ? error.message : String(error));
+      process.exitCode = 1;
+    }
+    return;
+  }
+
+  if (command === 'docs') {
+    if (parsed.positionals[1] !== 'sync') {
+      console.error('Uso: bota docs sync [dir]');
+      process.exitCode = 1;
+      return;
+    }
+    const targetDir = parsed.positionals[2] ?? process.cwd();
+    const result = docsSync(targetDir);
+    if (flags.has('--json')) {
+      console.log(JSON.stringify(result, null, 2));
+    } else {
+      if (result.synced.length > 0) {
+        console.log(`Índices sincronizados: ${result.synced.join(', ')}`);
+      }
+      for (const warning of result.warnings) console.log(`Aviso: ${warning}`);
+      for (const error of result.errors) console.error(`Erro: ${error}`);
+      if (result.ok) console.log('Documentação consistente.');
+    }
+    if (!result.ok) process.exitCode = 1;
+    return;
+  }
+
+  if (command === 'report') {
+    const slug = parsed.positionals[1];
+    if (!slug) {
+      console.error('Uso: bota report <slug> [dir] [--base <ref>] [--force]');
+      process.exitCode = 1;
+      return;
+    }
+    const targetDir = parsed.positionals[2] ?? process.cwd();
+    try {
+      const result = generateReport(targetDir, {
+        slug,
+        base: values.get('--base'),
+        force: flags.has('--force'),
+      });
+      if (flags.has('--json')) {
+        console.log(JSON.stringify(result, null, 2));
+      } else {
+        console.log(`Relatório gerado: ${result.relativePath}`);
+      }
     } catch (error) {
       console.error(error instanceof Error ? error.message : String(error));
       process.exitCode = 1;

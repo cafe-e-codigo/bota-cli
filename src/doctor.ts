@@ -188,6 +188,37 @@ function walkSymlinks(rootDir: string, startRelative: string, broken: string[]):
   }
 }
 
+function collectMarkdownFiles(root: string, relativeDir: string): string[] {
+  const start = path.join(root, relativeDir);
+  if (!fs.existsSync(start)) return [];
+  const files: string[] = [];
+  const stack = [start];
+  while (stack.length > 0) {
+    const current = stack.pop() as string;
+    let stat: fs.Stats;
+    try {
+      stat = fs.lstatSync(current);
+    } catch {
+      continue;
+    }
+    if (stat.isSymbolicLink()) continue;
+    if (stat.isDirectory()) {
+      let entries: string[] = [];
+      try {
+        entries = fs.readdirSync(current);
+      } catch {
+        continue;
+      }
+      for (const entry of entries) {
+        stack.push(path.join(current, entry));
+      }
+    } else if (stat.isFile() && current.endsWith('.md')) {
+      files.push(current);
+    }
+  }
+  return files.sort();
+}
+
 function expectedHarnessChecks(
   harnessId: string,
   projectDir: string,
@@ -509,6 +540,145 @@ function validateDocFiles(
   }
 }
 
+function escapeRegExp(text: string): string {
+  return text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+}
+
+export function validateWebAccessibility(
+  root: string,
+  projectType?: string,
+): string[] {
+  if (projectType !== 'web' && projectType !== 'monorepo') return [];
+  const start = projectType === 'monorepo' ? path.join(root, 'apps', 'web') : root;
+  if (!fs.existsSync(start)) return [];
+  const excluded = new Set([
+    'node_modules',
+    '.git',
+    '.bota',
+    'dist',
+    'build',
+    '.output',
+    '.nuxt',
+    '.next',
+    'coverage',
+    'docs',
+    'tests',
+    '.github',
+  ]);
+  const files: string[] = [];
+  const stack = [start];
+  while (stack.length > 0) {
+    const current = stack.pop() as string;
+    let stat: fs.Stats;
+    try {
+      stat = fs.lstatSync(current);
+    } catch {
+      continue;
+    }
+    if (stat.isSymbolicLink()) continue;
+    if (stat.isDirectory()) {
+      let entries: string[] = [];
+      try {
+        entries = fs.readdirSync(current);
+      } catch {
+        continue;
+      }
+      for (const entry of entries) {
+        if (excluded.has(entry)) continue;
+        stack.push(path.join(current, entry));
+      }
+    } else if (stat.isFile()) {
+      files.push(current);
+    }
+  }
+  const warnings: string[] = [];
+  for (const file of files.sort()) {
+    const relative = path.relative(root, file);
+    if (/\.css$/i.test(file)) {
+      let content = '';
+      try {
+        content = fs.readFileSync(file, 'utf8');
+      } catch {
+        continue;
+      }
+      for (const match of content.matchAll(/([^{}]+)\{([^{}]*)\}/g)) {
+        const selector = match[1] ?? '';
+        const declarations = match[2] ?? '';
+        if (!/(^|[\s,>+~])(button|a|\.btn|\.button)\b/i.test(selector)) continue;
+        for (const dimension of declarations.matchAll(
+          /(?:min-)?(?:width|height)\s*:\s*(\d+(?:\.\d+)?)px/gi,
+        )) {
+          const value = Number(dimension[1]);
+          if (value > 0 && value < 24) {
+            warnings.push(
+              `Acessibilidade web: alvo de toque menor que 24px em ${relative} (${dimension[0]})`,
+            );
+          }
+        }
+      }
+      continue;
+    }
+    if (!/\.(tsx|jsx|vue|html|js|ts)$/i.test(file)) continue;
+    let content = '';
+    try {
+      content = fs.readFileSync(file, 'utf8');
+    } catch {
+      continue;
+    }
+    const dialog = /<dialog\b|role\s*=\s*["'](?:alert)?dialog["']/i.test(content);
+    if (
+      dialog &&
+      !/['"]Escape['"]|keydown|keyup|onKeyDown|showModal/i.test(content)
+    ) {
+      warnings.push(
+        `Acessibilidade web: diálogo sem tratamento explícito de Escape/foco em ${relative}`,
+      );
+    }
+    if (/aria-invalid/i.test(content) && !/aria-describedby/i.test(content)) {
+      warnings.push(
+        `Acessibilidade web: aria-invalid sem aria-describedby em ${relative}`,
+      );
+    }
+    if (
+      /<(?:input|select|textarea)\b/i.test(content) &&
+      /error|invalid/i.test(content) &&
+      !/aria-invalid/i.test(content)
+    ) {
+      warnings.push(
+        `Acessibilidade web: campo com erro sem aria-invalid em ${relative}`,
+      );
+    }
+  }
+  return warnings;
+}
+
+export function validateDocumentation(
+  root: string,
+  requireStructure = true,
+): { errors: string[]; warnings: string[] } {
+  const errors: string[] = [];
+  const warnings: string[] = [];
+  if (requireStructure) {
+    if (!fs.existsSync(path.join(root, 'docs', 'architecture', 'README.md'))) {
+      errors.push('docs/architecture/README.md ausente');
+    }
+    if (!fs.existsSync(path.join(root, 'docs', 'adr', '0001-architecture.md'))) {
+      errors.push('docs/adr/0001-architecture.md ausente');
+    }
+    if (!fs.existsSync(path.join(root, 'docs', 'adr', 'README.md'))) {
+      errors.push('docs/adr/README.md ausente');
+    }
+    if (!fs.existsSync(path.join(root, 'docs', 'specs', 'README.md'))) {
+      errors.push('docs/specs/README.md ausente');
+    }
+  }
+  validateDocsIndex(root, 'docs/adr/README.md', 'docs/adr', errors, warnings);
+  validateDocsIndex(root, 'docs/specs/README.md', 'docs/specs', errors, warnings);
+  validateDocFiles(root, 'docs/adr', 'adr', errors);
+  validateDocFiles(root, 'docs/specs', 'spec', errors);
+  return { errors, warnings };
+}
+
 export function doctorProject(
   projectDir: string,
   options: DoctorOptions = {},
@@ -710,23 +880,12 @@ export function doctorProject(
   }
 
   if (project.projectType !== 'docs') {
-    if (!fs.existsSync(path.join(root, 'docs', 'architecture', 'README.md'))) {
-      errors.push('docs/architecture/README.md ausente');
-    }
-    if (!fs.existsSync(path.join(root, 'docs', 'adr', '0001-architecture.md'))) {
-      errors.push('docs/adr/0001-architecture.md ausente');
-    }
-    if (!fs.existsSync(path.join(root, 'docs', 'adr', 'README.md'))) {
-      errors.push('docs/adr/README.md ausente');
-    }
-    if (!fs.existsSync(path.join(root, 'docs', 'specs', 'README.md'))) {
-      errors.push('docs/specs/README.md ausente');
-    }
-    validateDocsIndex(root, 'docs/adr/README.md', 'docs/adr', errors, warnings);
-    validateDocsIndex(root, 'docs/specs/README.md', 'docs/specs', errors, warnings);
-    validateDocFiles(root, 'docs/adr', 'adr', errors);
-    validateDocFiles(root, 'docs/specs', 'spec', errors);
+    const docsValidation = validateDocumentation(root, true);
+    errors.push(...docsValidation.errors);
+    warnings.push(...docsValidation.warnings);
   }
+
+  warnings.push(...validateWebAccessibility(root, project.projectType));
 
   const extras = project.extras ?? [];
   if (extras.includes('docker')) {
@@ -771,6 +930,31 @@ export function doctorProject(
   }
   if (extras.includes('ui-ux') && !components.agents.some((agent) => agent === 'ui-designer' || agent === 'ux-designer')) {
     warnings.push('Extra ui-ux sem papel responsável (ui-designer/ux-designer): rode `bota upgrade`');
+  }
+
+  const historyFiles = collectMarkdownFiles(root, path.join('docs', 'temp'));
+  if (historyFiles.length > 0) {
+    const historyText = historyFiles
+      .map((file) => {
+        try {
+          return fs.readFileSync(file, 'utf8');
+        } catch {
+          return '';
+        }
+      })
+      .join('\n');
+    const unreferenced = components.skills.filter((skill) => {
+      const pattern = new RegExp(
+        `(^|[^a-z0-9-])${escapeRegExp(skill)}([^a-z0-9-]|$)`,
+        'i',
+      );
+      return !pattern.test(historyText);
+    });
+    if (unreferenced.length > 0) {
+      warnings.push(
+        `Skills instaladas sem referência em planos/relatórios (docs/temp): ${unreferenced.join(', ')}`,
+      );
+    }
   }
 
   for (const pattern of manifest.recipe?.verify ?? []) {

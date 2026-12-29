@@ -58,6 +58,7 @@ jobs:
           - react-shadcn
           - next-shadcn
           - monorepo-shadcn
+          - monorepo-clean-clone
           - cli-ts
           - lib-python
           - docs

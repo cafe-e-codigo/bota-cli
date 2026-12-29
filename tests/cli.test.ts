@@ -205,6 +205,24 @@ test('CLI doctor e verify funcionam em projeto existente', () => {
     assert.equal(verify.status, 0, verify.stderr);
     assert.match(verify.stdout, /Projeto consistente/);
 
+    const docs = runCli(['docs', 'sync', projectDir, '--json']);
+    assert.equal(docs.status, 0, docs.stderr);
+    assert.equal((JSON.parse(docs.stdout) as { ok: boolean }).ok, true);
+
+    assert.equal(spawnSync('git', ['init', '--quiet'], { cwd: projectDir }).status, 0);
+    assert.equal(spawnSync('git', ['add', '-A'], { cwd: projectDir }).status, 0);
+    assert.equal(
+      spawnSync(
+        'git',
+        ['-c', 'user.name=Teste', '-c', 'user.email=teste@example.com', 'commit', '--quiet', '--no-verify', '-m', 'chore: init'],
+        { cwd: projectDir },
+      ).status,
+      0,
+    );
+    const report = runCli(['report', 'demo', projectDir, '--base', 'HEAD']);
+    assert.equal(report.status, 0, report.stderr);
+    assert.match(report.stdout, /docs\/temp\/reports\/\d{4}-\d{2}-\d{2}-demo\.md/);
+
     const added = runCli(['add', 'harness', 'claude-code'], projectDir);
     assert.equal(added.status, 0, added.stderr);
     assert.equal(fs.existsSync(path.join(projectDir, 'CLAUDE.md')), true);

@@ -191,7 +191,8 @@ Projetos com banco recebem `.env.example` e `.env` local. Em monorepo, os arquiv
 - `simple`: mantém a estrutura padrão do framework.
 - `layered`, `clean` e `ddd`: criam as camadas da stack, READMEs por camada e `docs/architecture/README.md`.
 - Todos os tipos de projeto exceto `docs` recebem o ADR inicial `docs/adr/0001-architecture.md` (MADR adaptado do kit) e os índices `docs/adr/README.md` e `docs/specs/README.md`; projetos existentes são migrados pelo `bota upgrade` e pelo `bota doctor --fix`.
-- O `bota doctor` valida nome `NNNN-slug.md`, campos `Status`, seções obrigatórias, requisitos `RF-*`/critérios `CA-*` das Specs, links dos índices e arquivos não indexados.
+- O `bota doctor` valida nome `NNNN-slug.md`, campos `Status`, seções obrigatórias, requisitos `RF-*`/critérios `CA-*` das Specs, links dos índices e arquivos não indexados; também emite avisos de acessibilidade web (diálogos sem Escape/foco, `aria-invalid` sem `aria-describedby`, campos com erro sem `aria-invalid` e alvos CSS menores que 24px) e skills sem referência em `docs/temp`.
+- `bota docs sync` sincroniza os índices e falha se links, status, seções ou `RF-*`/`CA-*` estiverem inconsistentes. `bota report <slug> [--base <ref>]` gera rascunho em `docs/temp/reports/` com contagens obtidas por comando, arquivos alterados e matriz `RF`/`CA` → testes.
 
 ### Extras
 
@@ -219,19 +220,21 @@ O `AGENTS.md` e o kit não são apenas documentação decorativa. Eles definem r
 - **Planning mode**: antes de implementar, apresentar plano proporcional ao risco e aguardar aprovação explícita; mudanças em arquivos gerenciados devem ser declaradas.
 - **Decisões e especificações**: antes de planejar, ler `docs/adr/README.md` e `docs/specs/README.md` quando existirem; ADRs (MADR adaptado, seções em português) e Specs `Accepted` aplicáveis são vinculantes. Decisão arquitetural durável vira ADR; feature multi-etapas ou mudança de contrato vira Spec com `RF-*` e `CA-*`; ambos nascem como `Proposed` e viram `Accepted` após aprovação humana. Mudança de decisão exige nova ADR que superseda a anterior (a antiga vira `Superseded` quando a nova é aceita). Índices desatualizados são detectados pelo `bota doctor` e corrigidos por `--fix`.
 - **Agentes e skills**: rotear a tarefa por `.bota/kit/roles/ROUTING.md`, usar subagentes quando o harness suportar e declarar `Agentes:` e `Skills:` no plano e no relatório final.
-- **Finish check**: antes de commit, push ou PR, rodar `.bota/kit/scripts/finish-check.sh --fix` e depois `.bota/kit/scripts/finish-check.sh`. Se qualquer etapa falhar, o próximo passo é bloqueado.
+- **Finish check**: antes de commit, rodar `.bota/kit/scripts/finish-check.sh --quick`; antes de push ou PR, rodar `--full`. O perfil quick roda testes apenas dos apps afetados quando possível, pula build e alterações só de documentação, e usa cache por árvore Git em `.bota/tmp/verified-tree-<perfil>`. Se qualquer etapa falhar, o próximo passo é bloqueado.
 - **Git hooks**: `pre-commit` e `pre-push` rodam o finish check; `commit-msg` exige Conventional Commits e proíbe `Co-Authored-By`. O BOTA configura `core.hooksPath` para `.bota/kit/hooks`.
 - **Verificação**: executar os checks aplicáveis e registrar comando, código de saída e resultado.
 
-O finish check cobre `bota doctor`, lint, typecheck, testes, build e checks específicos da stack (Go, Rust, Python, PHP) quando existirem. O script precisa encontrar o binário `bota` no `PATH` ou na variável `BOTA_BIN`. Em projetos criados com `--no-git`, rode `git config core.hooksPath .bota/kit/hooks` depois de inicializar o repositório ou rode `bota upgrade`.
+O finish check cobre `bota doctor`, lint, typecheck, testes, build (no perfil full), checks específicos da stack (Go, Rust, Python, PHP), tempo por etapa e cache por árvore Git. O script precisa encontrar o binário `bota` no `PATH` ou na variável `BOTA_BIN`. Em projetos criados com `--no-git`, rode `git config core.hooksPath .bota/kit/hooks` depois de inicializar o repositório ou rode `bota upgrade`.
 
 ## Comandos
 
 | Comando | O que faz |
 | --- | --- |
 | `bota new` | Cria um projeto pelo wizard interativo ou por flags |
-| `bota doctor [dir] [--fix] [--json]` | Valida manifesto, kit, `AGENTS.md`, harnesses, symlinks, `packageManager` e extras. `--fix` sincroniza arquivos gerenciados e repara o que é seguro |
+| `bota doctor [dir] [--fix] [--adopt] [--json]` | Valida manifesto, kit, `AGENTS.md`, harnesses, symlinks, `packageManager`, extras, arquivos do BOTA fora do Git e avisos de acessibilidade/skills sem referência. `--fix` sincroniza arquivos gerenciados; `--adopt` adiciona ao Git apenas artefatos gerenciados do BOTA |
 | `bota verify [dir]` | Mesma verificação do doctor, somente leitura |
+| `bota docs sync [dir]` | Sincroniza índices de ADR/Spec e valida links, status, seções e `RF-*`/`CA-*` |
+| `bota report <slug> [dir] [--base <ref>] [--force]` | Gera rascunho de relatório/matriz em `docs/temp/reports/` com contagens verificadas por comando |
 | `bota add harness <id>` | Adiciona um harness ao projeto existente e regenera links/manifesto |
 | `bota add extra <id>` | Adiciona um extra, sincroniza kit e harnesses |
 | `bota upgrade [dir] [--online]` | Sincroniza `.bota/kit`, `AGENTS.md`, manifesto, links e hooks sem alterar o código do app. `--online` bloqueia se o CLI instalado estiver desatualizado |

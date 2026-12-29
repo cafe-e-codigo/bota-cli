@@ -261,6 +261,129 @@ test('finish-check --quick pula checks de código em alteração apenas de docum
   }
 });
 
+test('finish-check --quick roda testes apenas dos apps afetados', () => {
+  const { root, finishScript, fakeBota, logFile } = makeProjectWithFinishScript();
+  try {
+    const binDir = path.join(root, 'bin');
+    fs.mkdirSync(binDir, { recursive: true });
+    const fakePnpm = path.join(binDir, 'pnpm');
+    fs.writeFileSync(
+      fakePnpm,
+      `#!/bin/sh\nprintf 'pnpm %s @ %s\\n' "$*" "$(pwd)" >> ${JSON.stringify(logFile)}\nexit 0\n`,
+    );
+    fs.chmodSync(fakePnpm, 0o755);
+    fs.writeFileSync(
+      path.join(root, 'package.json'),
+      JSON.stringify({
+        name: 'demo',
+        packageManager: 'pnpm@12.30.1',
+        scripts: {
+          'format:check': 'true',
+          lint: 'true',
+          typecheck: 'true',
+          test: 'true',
+        },
+      }),
+    );
+    for (const app of ['a', 'b']) {
+      fs.mkdirSync(path.join(root, 'apps', app, 'src'), { recursive: true });
+      fs.writeFileSync(
+        path.join(root, 'apps', app, 'package.json'),
+        JSON.stringify({ name: app, scripts: { test: 'true' } }),
+      );
+      fs.writeFileSync(path.join(root, 'apps', app, 'src', 'index.ts'), 'export const x = 1;\n');
+    }
+    fs.writeFileSync(path.join(root, '.gitignore'), 'bota-calls.log\n.bota/tmp/\n');
+    assert.equal(spawnSync('git', ['init', '--quiet'], { cwd: root }).status, 0);
+    assert.equal(spawnSync('git', ['add', '-A'], { cwd: root }).status, 0);
+    assert.equal(
+      spawnSync(
+        'git',
+        ['-c', 'user.name=Teste', '-c', 'user.email=teste@example.com', 'commit', '--quiet', '--no-verify', '-m', 'chore: init'],
+        { cwd: root },
+      ).status,
+      0,
+    );
+    fs.writeFileSync(path.join(root, 'apps', 'a', 'src', 'index.ts'), 'export const x = 2;\n');
+
+    const result = spawnSync('sh', [finishScript, '--quick'], {
+      cwd: root,
+      encoding: 'utf8',
+      env: {
+        ...process.env,
+        BOTA_BIN: fakeBota,
+        PATH: `${binDir}:${process.env.PATH ?? ''}`,
+      },
+    });
+    assert.equal(result.status, 0, result.stdout + result.stderr);
+    const calls = fs.readFileSync(logFile, 'utf8');
+    assert.match(calls, new RegExp(`pnpm run test @ .*apps/a$`, 'm'));
+    assert.doesNotMatch(calls, /apps\/b/);
+    assert.doesNotMatch(calls, new RegExp(`pnpm run test @ ${root.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}$`, 'm'));
+  } finally {
+    fs.rmSync(root, { recursive: true, force: true });
+  }
+});
+
+test('finish-check --quick cai para a suíte raiz quando app afetado não tem script test', () => {
+  const { root, finishScript, fakeBota, logFile } = makeProjectWithFinishScript();
+  try {
+    const binDir = path.join(root, 'bin');
+    fs.mkdirSync(binDir, { recursive: true });
+    const fakePnpm = path.join(binDir, 'pnpm');
+    fs.writeFileSync(
+      fakePnpm,
+      `#!/bin/sh\nprintf 'pnpm %s @ %s\\n' "$*" "$(pwd)" >> ${JSON.stringify(logFile)}\nexit 0\n`,
+    );
+    fs.chmodSync(fakePnpm, 0o755);
+    fs.writeFileSync(
+      path.join(root, 'package.json'),
+      JSON.stringify({
+        name: 'demo',
+        packageManager: 'pnpm@12.30.1',
+        scripts: { test: 'true' },
+      }),
+    );
+    fs.mkdirSync(path.join(root, 'apps', 'web', 'src'), { recursive: true });
+    fs.writeFileSync(
+      path.join(root, 'apps', 'web', 'package.json'),
+      JSON.stringify({ name: 'web', scripts: { build: 'true' } }),
+    );
+    fs.writeFileSync(path.join(root, 'apps', 'web', 'src', 'main.ts'), 'export {};\n');
+    fs.writeFileSync(path.join(root, '.gitignore'), 'bota-calls.log\n.bota/tmp/\n');
+    assert.equal(spawnSync('git', ['init', '--quiet'], { cwd: root }).status, 0);
+    assert.equal(spawnSync('git', ['add', '-A'], { cwd: root }).status, 0);
+    assert.equal(
+      spawnSync(
+        'git',
+        ['-c', 'user.name=Teste', '-c', 'user.email=teste@example.com', 'commit', '--quiet', '--no-verify', '-m', 'chore: init'],
+        { cwd: root },
+      ).status,
+      0,
+    );
+    fs.writeFileSync(path.join(root, 'apps', 'web', 'src', 'novo.ts'), 'export const y = 1;\n');
+
+    const result = spawnSync('sh', [finishScript, '--quick'], {
+      cwd: root,
+      encoding: 'utf8',
+      env: {
+        ...process.env,
+        BOTA_BIN: fakeBota,
+        PATH: `${binDir}:${process.env.PATH ?? ''}`,
+      },
+    });
+    assert.equal(result.status, 0, result.stdout + result.stderr);
+    assert.match(result.stdout, /usando a suíte do pacote raiz/);
+    const calls = fs.readFileSync(logFile, 'utf8');
+    assert.match(
+      calls,
+      new RegExp(`pnpm run test @ ${root.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}$`, 'm'),
+    );
+  } finally {
+    fs.rmSync(root, { recursive: true, force: true });
+  }
+});
+
 test('finish-check limpa recursos registrados mesmo após falha e avisa', () => {
   const { root, finishScript, fakeBota } = makeProjectWithFinishScript();
   try {

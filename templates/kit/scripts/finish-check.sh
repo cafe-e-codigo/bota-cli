@@ -110,6 +110,63 @@ run_pkg_script_optional() {
   done
 }
 
+changed_files() {
+  if ! command -v git >/dev/null 2>&1 || ! git rev-parse --verify HEAD >/dev/null 2>&1; then
+    return 1
+  fi
+  {
+    git diff --name-only HEAD 2>/dev/null || true
+    git ls-files --others --exclude-standard 2>/dev/null || true
+  } | grep -v '^\.bota/tmp/' || true
+}
+
+quick_test_targets() {
+  changed=$(changed_files) || return 1
+  [ -n "$changed" ] || return 1
+  dirs=""
+  root_changed=0
+  old_ifs=$IFS
+  IFS='
+'
+  for file in $changed; do
+    case "$file" in
+      docs/*|*.md) ;;
+      apps/*/*)
+        id=${file#apps/}
+        id=${id%%/*}
+        dirs="$dirs apps/$id"
+        ;;
+      packages/*/*) root_changed=1 ;;
+      *) root_changed=1 ;;
+    esac
+  done
+  IFS=$old_ifs
+  [ "$root_changed" = "0" ] || return 1
+  [ -n "$dirs" ] || return 1
+  printf '%s\n' $dirs | sort -u
+}
+
+run_quick_tests() {
+  pm=$1
+  if targets=$(quick_test_targets); then
+    log "perfil quick: testes afetados por diretório"
+    ran=0
+    for dir in $targets; do
+      if [ -f "$dir/package.json" ] && has_pkg_script "$dir/package.json" test; then
+        run_in_dir "script test" "$dir" "$pm" run test
+        ran=1
+      else
+        log "script test: sem script em $dir"
+      fi
+    done
+    if [ "$ran" = "1" ]; then
+      return
+    fi
+    log "perfil quick: nenhum app afetado tem script test; usando a suíte do pacote raiz"
+  fi
+  run_pkg_script_optional "$pm" test
+}
+
 tree_hash() {
   if command -v git >/dev/null 2>&1 && git rev-parse --is-inside-work-tree >/dev/null 2>&1; then
     if git diff --quiet >/dev/null 2>&1; then
@@ -132,10 +189,7 @@ if [ "$MODE" != "fix" ]; then
 fi
 
 is_docs_only() {
-  if ! command -v git >/dev/null 2>&1 || ! git rev-parse --verify HEAD >/dev/null 2>&1; then
-    return 1
-  fi
-  changed=$(git diff --name-only HEAD 2>/dev/null || true)
+  changed=$(changed_files) || return 1
   [ -n "$changed" ] || return 1
   non_docs=$(printf '%s\n' "$changed" | grep -v -E '^(docs/|.*\.md$)' || true)
   [ -z "$non_docs" ]
@@ -193,13 +247,15 @@ else
       block "package.json presente mas nenhum gerenciador de pacotes foi encontrado"
     fi
     if [ "$PROFILE" = "quick" ]; then
-      PKG_SCRIPTS="format:check lint typecheck test"
+      for script_name in format:check lint typecheck; do
+        run_pkg_script_optional "$PM" "$script_name"
+      done
+      run_quick_tests "$PM"
     else
-      PKG_SCRIPTS="format:check lint typecheck test build"
+      for script_name in format:check lint typecheck test build; do
+        run_pkg_script_optional "$PM" "$script_name"
+      done
     fi
-    for script_name in $PKG_SCRIPTS; do
-      run_pkg_script_optional "$PM" "$script_name"
-    done
   fi
 
   if [ -f go.mod ]; then

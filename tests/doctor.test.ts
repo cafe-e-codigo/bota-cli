@@ -375,6 +375,38 @@ test('doctor avisa papéis ausentes para extras e banco no manifesto', () => {
   }
 });
 
+test('doctor avisa skills sem referência quando há histórico em docs/temp', () => {
+  const { parentDir, projectDir } = makeProject();
+  try {
+    const planDir = path.join(projectDir, 'docs', 'temp', 'plans');
+    fs.mkdirSync(planDir, { recursive: true });
+    fs.writeFileSync(
+      path.join(planDir, '2026-12-29-plano.md'),
+      '# Plano\n\nUsa a skill planning-mode.\n',
+    );
+    const result = doctorProject(projectDir);
+    const warning = result.warnings.find((item) =>
+      item.includes('Skills instaladas sem referência'),
+    );
+    assert.ok(warning, JSON.stringify(result.warnings));
+    assert.match(warning, /test-driven-development/);
+    assert.doesNotMatch(warning, /planning-mode/);
+
+    fs.writeFileSync(
+      path.join(planDir, '2026-12-29-plano2.md'),
+      '# Plano 2\n\nMenciona framework-rest-api-v2 sem referenciar a skill base.\n',
+    );
+    const boundary = doctorProject(projectDir);
+    const boundaryWarning = boundary.warnings.find((item) =>
+      item.includes('Skills instaladas sem referência'),
+    );
+    assert.ok(boundaryWarning);
+    assert.match(boundaryWarning, /framework-rest-api\b/);
+  } finally {
+    fs.rmSync(parentDir, { recursive: true, force: true });
+  }
+});
+
 test('doctor detecta placeholder não resolvido no AGENTS.md', () => {
   const { parentDir, projectDir } = makeProject();
   try {
