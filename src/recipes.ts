@@ -275,7 +275,7 @@ export const frameworkRecipes: Record<string, InstallRecipe> = {
   react: {
     tools: ['node', 'pnpm'],
     buildCommands: (ctx) => viteBuildCommands(ctx, 'react-ts'),
-    verify: ['package.json', 'vite.config.*', 'index.html', 'src/main.tsx', 'src/index.css'],
+    verify: ['package.json', 'vite.config.*', 'index.html', 'src/main.tsx', 'src/*.css'],
     stylingVerify: { tailwind: [], standard: [] },
     uiLibraryVerify: {
       shadcn: ['components.json', 'src/lib/utils.ts', 'src/components/ui/button.tsx'],

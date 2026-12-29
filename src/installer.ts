@@ -155,6 +155,10 @@ function writeOverlay(
     uiLibrary: config.uiLibrary,
     database: config.database,
     architecture: config.architecture,
+    internalLanguage: config.internalLanguage,
+    externalLanguage: config.externalLanguage,
+    referenceSystem: config.referenceSystem,
+    parityDocument: config.parityDocument,
   });
 
   fs.writeFileSync(path.join(projectDir, 'AGENTS.md'), agentsFile, 'utf8');
@@ -175,6 +179,10 @@ function writeOverlay(
       uiLibrary: config.uiLibrary,
       database: config.database,
       architecture: config.architecture,
+      internalLanguage: config.internalLanguage ?? 'en',
+      externalLanguage: config.externalLanguage ?? 'pt-BR',
+      referenceSystem: config.referenceSystem ?? 'nenhum',
+      parityDocument: config.parityDocument ?? 'nenhum',
       extras: config.extras,
       harnesses: config.harnesses,
       stackKey: config.stackKey,
@@ -246,6 +254,43 @@ function mergeSelectedComponents(list: SelectedComponents[]): SelectedComponents
   return { skills: [...skills], stackSkills: [...stackSkills], agents: [...agents] };
 }
 
+function bootstrapGitRepository(
+  runCommand: (spec: CommandSpec, cwd: string) => number,
+  cwd: string,
+  onEvent?: (event: InstallEvent) => void,
+): void {
+  onEvent?.({ type: 'git' });
+  const runGit = (args: string[], failure: string): void => {
+    const status = runCommand(
+      { command: 'git', args, cwd: 'project' },
+      cwd,
+    );
+    if (status !== 0) throw new Error(failure);
+  };
+
+  runGit(['init', '--quiet'], 'git init falhou');
+  for (const identityVar of ['GIT_AUTHOR_IDENT', 'GIT_COMMITTER_IDENT']) {
+    const identity = runCommand(
+      { command: 'git', args: ['var', identityVar], cwd: 'project' },
+      cwd,
+    );
+    if (identity !== 0) {
+      throw new Error(
+        'Identidade Git não configurada. Configure `git config --global user.name` e `git config --global user.email` e tente novamente.',
+      );
+    }
+  }
+  runGit(['add', '-A'], 'git add inicial falhou');
+  runGit(
+    ['commit', '--quiet', '--no-verify', '--no-gpg-sign', '-m', 'chore: bootstrap BOTA'],
+    'commit inicial falhou',
+  );
+  runGit(
+    ['config', 'core.hooksPath', '.bota/kit/hooks'],
+    'configuração dos git hooks falhou',
+  );
+}
+
 function installMonorepoProject(
   request: InstallRequest,
   deps: ExecutorDeps,
@@ -267,7 +312,7 @@ function installMonorepoProject(
       stack: apiStack,
       recipe: apiRecipe,
       styling: null as StylingId | null,
-      components: buildSelection(apiStack, 'api', config.extras),
+      components: buildSelection(apiStack, 'api', config.extras, config.database),
     },
     {
       id: 'web' as const,
@@ -275,7 +320,7 @@ function installMonorepoProject(
       stack: webStack,
       recipe: webRecipe,
       styling: config.styling,
-      components: buildSelection(webStack, 'web', config.extras),
+      components: buildSelection(webStack, 'web', config.extras, 'none'),
     },
   ];
 
@@ -484,21 +529,7 @@ function installMonorepoProject(
     }
 
     if (config.gitInit) {
-      deps.onEvent?.({ type: 'git' });
-      const status = runCommand(
-        { command: 'git', args: ['init', '--quiet'], cwd: 'project' },
-        rootDir,
-      );
-      if (status !== 0) throw new Error('git init falhou');
-      const hooksStatus = runCommand(
-        {
-          command: 'git',
-          args: ['config', 'core.hooksPath', '.bota/kit/hooks'],
-          cwd: 'project',
-        },
-        rootDir,
-      );
-      if (hooksStatus !== 0) throw new Error('configuração dos git hooks falhou');
+      bootstrapGitRepository(runCommand, rootDir, deps.onEvent);
     }
 
     if (fs.existsSync(targetDir)) {
@@ -618,7 +649,12 @@ export function installProject(
       fs.rmSync(path.join(stagedProjectDir, '.git'), { recursive: true, force: true });
     }
 
-    const components = buildSelection(stack, config.projectType, config.extras);
+    const components = buildSelection(
+      stack,
+      config.projectType,
+      config.extras,
+      config.database,
+    );
     writeOverlay(
       stagedProjectDir,
       config,
@@ -669,25 +705,7 @@ export function installProject(
     }
 
     if (config.gitInit) {
-      deps.onEvent?.({ type: 'git' });
-      const status = runCommand(
-        { command: 'git', args: ['init', '--quiet'], cwd: 'project' },
-        stagedProjectDir,
-      );
-      if (status !== 0) {
-        throw new Error('git init falhou');
-      }
-      const hooksStatus = runCommand(
-        {
-          command: 'git',
-          args: ['config', 'core.hooksPath', '.bota/kit/hooks'],
-          cwd: 'project',
-        },
-        stagedProjectDir,
-      );
-      if (hooksStatus !== 0) {
-        throw new Error('configuração dos git hooks falhou');
-      }
+      bootstrapGitRepository(runCommand, stagedProjectDir, deps.onEvent);
     }
 
     if (fs.existsSync(targetDir)) {

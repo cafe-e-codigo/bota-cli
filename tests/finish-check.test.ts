@@ -129,6 +129,138 @@ test('finish-check bloqueia quando um check de projeto falha', () => {
   }
 });
 
+test('finish-check --quick pula build, reporta tempo e reutiliza cache por árvore Git', () => {
+  const { root, finishScript, fakeBota, logFile } = makeProjectWithFinishScript();
+  try {
+    const binDir = path.join(root, 'bin');
+    fs.mkdirSync(binDir, { recursive: true });
+    const fakePnpm = path.join(binDir, 'pnpm');
+    fs.writeFileSync(
+      fakePnpm,
+      `#!/bin/sh\nprintf 'pnpm %s\\n' "$*" >> ${JSON.stringify(logFile)}\nexit 0\n`,
+    );
+    fs.chmodSync(fakePnpm, 0o755);
+    fs.writeFileSync(
+      path.join(root, 'package.json'),
+      JSON.stringify({
+        name: 'demo',
+        packageManager: 'pnpm@12.30.1',
+        scripts: {
+          'format:check': 'true',
+          lint: 'true',
+          typecheck: 'true',
+          test: 'true',
+          build: 'true',
+        },
+      }),
+    );
+    fs.writeFileSync(path.join(root, '.gitignore'), 'bota-calls.log\n.bota/tmp/\n');
+    assert.equal(spawnSync('git', ['init', '--quiet'], { cwd: root }).status, 0);
+    assert.equal(spawnSync('git', ['add', '-A'], { cwd: root }).status, 0);
+    assert.equal(
+      spawnSync(
+        'git',
+        ['-c', 'user.name=Teste', '-c', 'user.email=teste@example.com', 'commit', '--quiet', '-m', 'chore: init'],
+        { cwd: root },
+      ).status,
+      0,
+    );
+    const env = {
+      ...process.env,
+      BOTA_BIN: fakeBota,
+      PATH: `${binDir}:${process.env.PATH ?? ''}`,
+    };
+
+    const quick = spawnSync('sh', [finishScript, '--quick'], {
+      cwd: root,
+      encoding: 'utf8',
+      env,
+    });
+    assert.equal(quick.status, 0, quick.stdout + quick.stderr);
+    assert.match(quick.stdout, /concluído em \d+s/);
+    assert.match(quick.stdout, /finish check quick passou/);
+    const firstLog = fs.readFileSync(logFile, 'utf8');
+    assert.match(firstLog, /pnpm run format:check/);
+    assert.match(firstLog, /pnpm run typecheck/);
+    assert.doesNotMatch(firstLog, /pnpm run build/);
+
+    const before = firstLog.split('\n').filter(Boolean).length;
+    const cached = spawnSync('sh', [finishScript, '--quick'], {
+      cwd: root,
+      encoding: 'utf8',
+      env,
+    });
+    assert.equal(cached.status, 0, cached.stdout + cached.stderr);
+    assert.match(cached.stdout, /cache:/);
+    assert.equal(
+      fs.readFileSync(logFile, 'utf8').split('\n').filter(Boolean).length,
+      before,
+    );
+    assert.ok(fs.existsSync(path.join(root, '.bota', 'tmp', 'verified-tree-quick')));
+
+    fs.writeFileSync(path.join(root, 'novo-artefato-bota.txt'), 'unexpected\n');
+    const afterUntracked = spawnSync('sh', [finishScript, '--quick'], {
+      cwd: root,
+      encoding: 'utf8',
+      env,
+    });
+    assert.equal(afterUntracked.status, 0, afterUntracked.stdout + afterUntracked.stderr);
+    assert.doesNotMatch(afterUntracked.stdout, /cache:/);
+  } finally {
+    fs.rmSync(root, { recursive: true, force: true });
+  }
+});
+
+test('finish-check --quick pula checks de código em alteração apenas de documentação', () => {
+  const { root, finishScript, fakeBota, logFile } = makeProjectWithFinishScript();
+  try {
+    const binDir = path.join(root, 'bin');
+    fs.mkdirSync(binDir, { recursive: true });
+    const fakePnpm = path.join(binDir, 'pnpm');
+    fs.writeFileSync(
+      fakePnpm,
+      `#!/bin/sh\nprintf 'pnpm %s\\n' "$*" >> ${JSON.stringify(logFile)}\nexit 0\n`,
+    );
+    fs.chmodSync(fakePnpm, 0o755);
+    fs.writeFileSync(
+      path.join(root, 'package.json'),
+      JSON.stringify({
+        name: 'demo',
+        packageManager: 'pnpm@12.30.1',
+        scripts: { typecheck: 'true', test: 'true' },
+      }),
+    );
+    fs.mkdirSync(path.join(root, 'docs'), { recursive: true });
+    fs.writeFileSync(path.join(root, 'docs', 'guia.md'), '# Guia\n');
+    assert.equal(spawnSync('git', ['init', '--quiet'], { cwd: root }).status, 0);
+    assert.equal(spawnSync('git', ['add', '-A'], { cwd: root }).status, 0);
+    assert.equal(
+      spawnSync(
+        'git',
+        ['-c', 'user.name=Teste', '-c', 'user.email=teste@example.com', 'commit', '--quiet', '-m', 'docs: inicio'],
+        { cwd: root },
+      ).status,
+      0,
+    );
+    fs.writeFileSync(path.join(root, 'docs', 'guia.md'), '# Guia\n\nAtualizado.\n');
+
+    const result = spawnSync('sh', [finishScript, '--quick'], {
+      cwd: root,
+      encoding: 'utf8',
+      env: {
+        ...process.env,
+        BOTA_BIN: fakeBota,
+        PATH: `${binDir}:${process.env.PATH ?? ''}`,
+      },
+    });
+    assert.equal(result.status, 0, result.stdout + result.stderr);
+    assert.match(result.stdout, /apenas de documentação/);
+    assert.doesNotMatch(fs.readFileSync(logFile, 'utf8'), /pnpm run/);
+  } finally {
+    fs.rmSync(root, { recursive: true, force: true });
+  }
+});
+
 test('finish-check limpa recursos registrados mesmo após falha e avisa', () => {
   const { root, finishScript, fakeBota } = makeProjectWithFinishScript();
   try {

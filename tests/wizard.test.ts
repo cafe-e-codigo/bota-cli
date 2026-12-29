@@ -149,6 +149,10 @@ test('wizard não interativo chama installProject com a configuração escolhida
     extras: ['docker', 'ci'],
     harnesses: ['opencode'],
     gitInit: false,
+    internalLanguage: 'en',
+    externalLanguage: 'pt-BR',
+    referenceSystem: 'nenhum',
+    parityDocument: 'nenhum',
   });
   assert.equal(depsList[0]?.now, now);
 });
@@ -195,6 +199,10 @@ test('wizard interativo pergunta biblioteca de UI para React com Tailwind', asyn
     {
       name: 'demo-shadcn-interativo',
       description: 'Web',
+      internalLanguage: 'en',
+      externalLanguage: 'pt-BR',
+      referenceSystem: 'nenhum',
+      parityDocument: 'nenhum',
       type: 'web',
       stack: 'ts::react',
       gitInit: false,
@@ -312,6 +320,10 @@ test('wizard retorna cancelado quando usuário recusa confirmação', async () =
     {
       name: 'demo-api',
       description: 'API',
+      internalLanguage: 'en',
+      externalLanguage: 'pt-BR',
+      referenceSystem: 'nenhum',
+      parityDocument: 'nenhum',
       stack: 'ts::nest',
       gitInit: false,
     },

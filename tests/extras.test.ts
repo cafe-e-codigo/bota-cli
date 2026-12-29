@@ -206,6 +206,17 @@ test('monorepo gera workspace, contratos, Dockerfiles e compose com api/web/db',
     const workspace = fs.readFileSync(path.join(dir, 'pnpm-workspace.yaml'), 'utf8');
     assert.match(workspace, /apps\/\*/);
     assert.match(workspace, /packages\/\*/);
+
+    const rootPkg = JSON.parse(
+      fs.readFileSync(path.join(dir, 'package.json'), 'utf8'),
+    ) as { scripts?: Record<string, string> };
+    assert.match(rootPkg.scripts?.['build:contracts'] ?? '', /pnpm --filter .*contracts build/);
+    for (const script of ['build', 'test', 'typecheck']) {
+      assert.match(
+        rootPkg.scripts?.[script] ?? '',
+        /^pnpm build:contracts && pnpm -r --if-present /,
+      );
+    }
   } finally {
     fs.rmSync(dir, { recursive: true, force: true });
   }

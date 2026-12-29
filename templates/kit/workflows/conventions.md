@@ -26,7 +26,13 @@ Antes de declarar uma tarefa concluída, execute os checks aplicáveis e registr
 
 ## Revisão
 
-Mudanças relevantes pedem revisão independente com contexto limpo; achados devem ser corrigidos antes de encerrar.
+Mudanças relevantes pedem revisão independente com contexto limpo; a classificação de risco completa/reduzida, checklist e escalonamento estão em `.bota/kit/guardrails/independent-review.md`. Achados devem ser corrigidos antes de encerrar.
+
+## Paralelismo, worktrees e ownership
+
+- Trabalho paralelo com subagentes pode usar worktrees isolados (`git worktree add`) para evitar disputa de working tree e índice.
+- Arquivos compartilhados (lockfile, `package.json`, configuração raiz, índices de ADR/Spec, `AGENTS.md`) têm um único dono por onda; os demais agentes propõem a mudança ao dono em vez de editar concorrentemente.
+- Cada subagente declara arquivos sob sua responsabilidade no retorno e não altera arquivos de outro dono sem coordenação.
 
 ## Finish check, commit e PR
 

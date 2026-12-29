@@ -75,6 +75,10 @@ export interface ProjectConfig {
   extras: ExtraId[];
   harnesses: string[];
   gitInit: boolean;
+  internalLanguage?: string;
+  externalLanguage?: string;
+  referenceSystem?: string;
+  parityDocument?: string;
   monorepo?: MonorepoConfig;
 }
 

@@ -43,6 +43,10 @@ interface StoredProject {
   stack: string;
   language: string;
   framework: string | null;
+  internalLanguage?: string;
+  externalLanguage?: string;
+  referenceSystem?: string;
+  parityDocument?: string;
   monorepo?: {
     apps: Array<{ id: 'api' | 'web'; path: string; stackKey: string; stack: string }>;
   };
@@ -139,6 +143,22 @@ function validateManifest(raw: unknown, file: string): StoredManifest {
       stack: typeof project.stack === 'string' ? project.stack : project.stackKey,
       language: typeof project.language === 'string' ? project.language : '',
       framework: typeof project.framework === 'string' ? project.framework : null,
+      internalLanguage:
+        typeof project.internalLanguage === 'string'
+          ? project.internalLanguage
+          : undefined,
+      externalLanguage:
+        typeof project.externalLanguage === 'string'
+          ? project.externalLanguage
+          : undefined,
+      referenceSystem:
+        typeof project.referenceSystem === 'string'
+          ? project.referenceSystem
+          : undefined,
+      parityDocument:
+        typeof project.parityDocument === 'string'
+          ? project.parityDocument
+          : undefined,
       ...(project.monorepo
         ? {
             monorepo: (() => {
@@ -242,6 +262,10 @@ function renderManifestAgents(manifest: StoredManifest): string {
     uiLibrary: project.uiLibrary ?? 'none',
     database: project.database,
     architecture: project.architecture,
+    internalLanguage: project.internalLanguage,
+    externalLanguage: project.externalLanguage,
+    referenceSystem: project.referenceSystem,
+    parityDocument: project.parityDocument,
   });
 }
 
@@ -330,12 +354,17 @@ function selectionFor(manifest: StoredManifest, extras: ExtraId[]): SelectedComp
     const web = project.monorepo.apps.find((app) => app.id === 'web');
     if (!api || !web) throw new Error('Manifesto de monorepo inválido');
     return mergeComponents([
-      buildSelection(parseStackKey(api.stackKey, 'api'), 'api', extras),
-      buildSelection(parseStackKey(web.stackKey, 'web'), 'web', extras),
+      buildSelection(
+        parseStackKey(api.stackKey, 'api'),
+        'api',
+        extras,
+        project.database,
+      ),
+      buildSelection(parseStackKey(web.stackKey, 'web'), 'web', extras, 'none'),
     ]);
   }
   const stack = parseStackKey(project.stackKey, project.projectType);
-  return buildSelection(stack, project.projectType, extras);
+  return buildSelection(stack, project.projectType, extras, project.database);
 }
 
 export function addHarness(projectDir: string, harnessId: string): OperationResult {
@@ -396,6 +425,10 @@ export function addExtra(projectDir: string, extra: ExtraId): OperationResult {
     extras: nextExtras,
     harnesses: project.harnesses,
     gitInit: true,
+    internalLanguage: project.internalLanguage,
+    externalLanguage: project.externalLanguage,
+    referenceSystem: project.referenceSystem,
+    parityDocument: project.parityDocument,
     ...(project.monorepo
       ? {
           monorepo: {

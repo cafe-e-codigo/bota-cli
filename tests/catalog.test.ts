@@ -1,4 +1,6 @@
 import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import path from 'node:path';
 import test from 'node:test';
 import {
   defaultStackKey,
@@ -98,6 +100,64 @@ test('seleção web de Nuxt adiciona fullstack e backend', () => {
   assert.ok(selection.stackSkills.includes('framework-vue'));
   assert.ok(selection.agents.includes('backend-developer'));
   assert.ok(selection.agents.includes('fullstack-developer'));
+});
+
+test('seleção adiciona devops-engineer e dba-specialist conforme extras e banco', () => {
+  const selection = buildSelection(
+    parseStackKey('ts::nest'),
+    'api',
+    ['docker', 'ci', 'integration-tests'],
+    'postgres',
+  );
+  assert.ok(selection.agents.includes('devops-engineer'));
+  assert.ok(selection.agents.includes('dba-specialist'));
+  assert.ok(selection.skills.includes('software-supply-chain-security'));
+
+  const semExtras = buildSelection(parseStackKey('ts::react', 'web'), 'web', [], 'none');
+  assert.equal(semExtras.agents.includes('devops-engineer'), false);
+  assert.equal(semExtras.agents.includes('dba-specialist'), false);
+  assert.equal(semExtras.agents.includes('fullstack-developer'), false);
+});
+
+test('consistência do kit: papéis do ROUTING e extras têm agentes e skills válidos', () => {
+  const root = process.cwd();
+  const catalog = JSON.parse(
+    fs.readFileSync(path.join(root, 'templates', 'kit', 'catalog.json'), 'utf8'),
+  ) as { agents: string[]; skills: string[] };
+  const routing = fs.readFileSync(
+    path.join(root, 'templates', 'kit', 'roles', 'ROUTING.md'),
+    'utf8',
+  );
+  const routingAgents = [...routing.matchAll(/\| `([a-z0-9-]+)` \|/g)].map(
+    (match) => match[1] as string,
+  );
+  assert.ok(routingAgents.length > 0);
+  for (const agent of catalog.agents) {
+    assert.ok(
+      fs.existsSync(path.join(root, 'templates', 'kit', 'agents', `${agent}.md`)),
+      `agente sem template: ${agent}`,
+    );
+  }
+  for (const agent of routingAgents) {
+    assert.ok(catalog.agents.includes(agent), `ROUTING lista agente ausente: ${agent}`);
+  }
+  for (const extraSkill of [
+    'appsec-owasp-asvs',
+    'sast-code-review',
+    'software-supply-chain-security',
+    'ui-ux-principles',
+    'ui-design-craftsmanship',
+    'web-accessibility-wcag',
+    'framework-testing',
+  ]) {
+    assert.ok(catalog.skills.includes(extraSkill), `skill de extra ausente: ${extraSkill}`);
+    assert.ok(
+      fs.existsSync(
+        path.join(root, 'templates', 'kit', 'skills', extraSkill, 'SKILL.md'),
+      ),
+      `skill sem template: ${extraSkill}`,
+    );
+  }
 });
 
 test('receitas têm comandos reais por framework', () => {

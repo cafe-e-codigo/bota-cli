@@ -13,6 +13,10 @@ test('buildNewPlan descreve a stack NestJS com comandos e smoke', () => {
   assert.equal(plan.project.name, 'demo-api');
   assert.equal(plan.project.stack, 'TypeScript + Node · NestJS');
   assert.equal(plan.project.gitInit, false);
+  assert.equal(plan.project.internalLanguage, 'en');
+  assert.equal(plan.project.externalLanguage, 'pt-BR');
+  assert.equal(plan.project.referenceSystem, 'nenhum');
+  assert.equal(plan.project.parityDocument, 'nenhum');
   assert.ok(plan.commands[0]?.display.includes('@nestjs/cli@latest'));
   assert.ok(plan.commands[0]?.display.includes('--no-interactive'));
   assert.deepEqual(
@@ -21,6 +25,21 @@ test('buildNewPlan descreve a stack NestJS com comandos e smoke', () => {
   );
   assert.ok(plan.components.skills.includes('framework-rest-api'));
   assert.ok(plan.components.agents.includes('backend-developer'));
+
+  const supplied = buildNewPlan({
+    name: 'demo-idiomas',
+    description: 'Projeto com contrato',
+    stackKey: 'ts::nest',
+    gitInit: false,
+    internalLanguage: 'en',
+    externalLanguage: 'pt-BR',
+    referenceSystem: 'sistema-legado',
+    parityDocument: 'docs/specs/0001-paridade.md',
+  });
+  assert.equal(supplied.plan.project.internalLanguage, 'en');
+  assert.equal(supplied.plan.project.externalLanguage, 'pt-BR');
+  assert.equal(supplied.plan.project.referenceSystem, 'sistema-legado');
+  assert.equal(supplied.plan.project.parityDocument, 'docs/specs/0001-paridade.md');
 });
 
 test('buildNewPlan inclui receita de linguagem quando não há framework', () => {
@@ -63,7 +82,7 @@ test('buildNewPlan web React com Tailwind inclui receita de estilização e smok
   assert.equal(plan.project.stylingLabel, 'Tailwind CSS');
   assert.ok(plan.commands.some((cmd) => cmd.display.includes('create vite@latest demo-web --template react-ts')));
   assert.ok(plan.commands.some((cmd) => cmd.display === 'pnpm add tailwindcss @tailwindcss/vite'));
-  assert.ok(plan.recipe.verify.includes('src/index.css'));
+  assert.ok(plan.recipe.verify.includes('src/*.css'));
   assert.ok(plan.components.agents.includes('frontend-developer'));
 });
 

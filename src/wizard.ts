@@ -47,6 +47,10 @@ export interface WizardOptions {
   dryRun?: boolean;
   name?: string;
   description?: string;
+  internalLanguage?: string;
+  externalLanguage?: string;
+  referenceSystem?: string;
+  parityDocument?: string;
   stack?: string;
   type?: ProjectTypeId;
   backendStack?: string;
@@ -199,6 +203,10 @@ function printPlan(ui: WizardUi, plan: NewPlan): void {
   console.log(`    stack:       ${plan.project.stack}`);
   console.log(`    banco:       ${plan.project.databaseLabel}`);
   console.log(`    arquitetura: ${plan.project.architectureLabel}`);
+  console.log(`    idioma interno: ${plan.project.internalLanguage}`);
+  console.log(`    idioma externo: ${plan.project.externalLanguage}`);
+  console.log(`    referência/paridade: ${plan.project.referenceSystem}`);
+  console.log(`    documento de paridade: ${plan.project.parityDocument}`);
   if (
     plan.project.projectType === 'web' ||
     plan.project.projectType === 'monorepo'
@@ -344,6 +352,10 @@ async function runJsonWizard(
   }
 
   const description = options.description ?? 'API';
+  const internalLanguage = options.internalLanguage ?? 'en';
+  const externalLanguage = options.externalLanguage ?? 'pt-BR';
+  const referenceSystem = options.referenceSystem ?? 'nenhum';
+  const parityDocument = options.parityDocument ?? 'nenhum';
   const styling: StylingId | null =
     projectType === 'web' || projectType === 'monorepo'
       ? (options.styling ?? 'tailwind')
@@ -405,6 +417,10 @@ async function runJsonWizard(
     extras,
     harnesses,
     gitInit,
+    internalLanguage,
+    externalLanguage,
+    referenceSystem,
+    parityDocument,
     ...(projectType === 'monorepo'
       ? {
           monorepo: {
@@ -431,6 +447,10 @@ async function runJsonWizard(
       extras: config.extras,
       harnesses: config.harnesses,
       gitInit: config.gitInit,
+      internalLanguage: config.internalLanguage,
+      externalLanguage: config.externalLanguage,
+      referenceSystem: config.referenceSystem,
+      parityDocument: config.parityDocument,
     });
   } catch (error) {
     return fail(error instanceof Error ? error.message : String(error));
@@ -513,6 +533,27 @@ export async function runNewWizard(
 
     const description =
       options.description ?? (options.yes ? 'API' : await ui.ask('Descrição em uma linha', 'API'));
+
+    const internalLanguage =
+      options.internalLanguage ??
+      (options.yes
+        ? 'en'
+        : await ui.ask('Idioma dos nomes internos (código)', 'en'));
+    const externalLanguage =
+      options.externalLanguage ??
+      (options.yes
+        ? 'pt-BR'
+        : await ui.ask('Idioma do contrato externo (rotas, JSON, UI)', 'pt-BR'));
+    const referenceSystem =
+      options.referenceSystem ??
+      (options.yes
+        ? 'nenhum'
+        : await ui.ask('Sistema de referência/paridade', 'nenhum'));
+    const parityDocument =
+      options.parityDocument ??
+      (options.yes
+        ? 'nenhum'
+        : await ui.ask('Documento que manda em conflito de paridade', 'nenhum'));
 
     let projectType: ProjectTypeId;
     if (options.type !== undefined) {
@@ -783,6 +824,10 @@ export async function runNewWizard(
         extras,
         harnesses: harnessIds,
         gitInit: options.gitInit ?? true,
+        internalLanguage,
+        externalLanguage,
+        referenceSystem,
+        parityDocument,
       });
     } catch (error) {
       console.error(
@@ -817,6 +862,10 @@ export async function runNewWizard(
       extras,
       harnesses: harnessIds,
       gitInit: plan.project.gitInit,
+      internalLanguage,
+      externalLanguage,
+      referenceSystem,
+      parityDocument,
       ...(projectType === 'monorepo'
         ? {
             monorepo: {

@@ -10,6 +10,10 @@
 - Biblioteca de UI: {{UI_LIBRARY}}
 - Banco: {{DATABASE}}
 - Arquitetura: {{ARCHITECTURE}}
+- Idioma dos nomes internos (código): {{INTERNAL_LANGUAGE}}
+- Idioma do contrato externo (rotas, JSON, UI): {{EXTERNAL_LANGUAGE}}
+- Sistema de referência/paridade: {{REFERENCE_SYSTEM}}
+- Documento que manda em conflito de paridade: {{PARITY_DOCUMENT}}
 - Manifesto do BOTA: `.bota/project.json`
 - Kit canônico: `.bota/kit/`
 - Roteamento de papéis: `.bota/kit/roles/ROUTING.md`
@@ -55,7 +59,7 @@ Detalhes em `.bota/kit/workflows/specialist-routing.md` e `.bota/kit/guardrails/
 Antes de qualquer commit ou push/abertura de PR:
 
 1. execute `.bota/kit/scripts/finish-check.sh --fix` para aplicar correções disponíveis;
-2. execute `.bota/kit/scripts/finish-check.sh` e só continue se sair com código 0;
+2. execute `.bota/kit/scripts/finish-check.sh --quick` antes do commit (ou `--full` antes de push/PR) e só continue se sair com código 0; resultados ficam em cache por árvore Git em `.bota/tmp/verified-tree-<perfil>` e o hook pre-commit já usa `--quick`, enquanto o pre-push usa `--full`;
 3. se qualquer etapa (doctor, lint, typecheck, testes, build, checks da stack) falhar, pare e não faça commit, push nem abra PR;
 4. revise os arquivos alterados e reexecute o finish check se algo mudou;
 5. commits seguem Conventional Commits (`tipo(escopo): resumo`) e nunca incluem trailer `Co-Authored-By`;
@@ -71,7 +75,15 @@ Detalhes em `.bota/kit/workflows/finish-check.md` e `.bota/kit/guardrails/finish
 
 ### Revisão independente
 
-Antes de encerrar mudanças relevantes, solicite revisão com contexto limpo usando o agente `project-reviewer` (ou especialista equivalente quando houver) e corrija os achados antes de finalizar.
+Antes de encerrar mudanças relevantes, solicite revisão com contexto limpo usando o agente `project-reviewer` (ou especialista equivalente quando houver) e corrija os achados antes de finalizar. A revisão é proporcional ao risco: mudanças de autenticação/autorização, privacidade, DDL/migrations, dinheiro, integrações e contratos exigem revisão completa; telas, relatórios, textos e refatorações locais aceitam checklist reduzido, com escalonamento em caso de dúvida (veja `.bota/kit/guardrails/independent-review.md`).
+
+### Worktrees e ownership
+
+Em trabalho paralelo com subagentes, use worktrees isolados quando disponíveis. Arquivos compartilhados (lockfile, `package.json`, configuração raiz, índices de ADR/Spec, `AGENTS.md`) têm um único dono por onda; não edite o mesmo arquivo compartilhado em paralelo.
+
+### Acessibilidade web
+
+Em mudanças de UI, verifique: foco preso e fechamento por Escape em diálogos; alvos de toque mínimos; `aria-invalid` e `aria-describedby` em campos com erro; contraste e navegação por teclado. Registre a evidência no relatório.
 
 ### Segredos e dados
 

@@ -27,6 +27,10 @@ export interface AgentsInput {
   uiLibrary: UiLibraryId;
   database: DatabaseId;
   architecture: ArchitectureId;
+  internalLanguage?: string;
+  externalLanguage?: string;
+  referenceSystem?: string;
+  parityDocument?: string;
 }
 
 export function renderAgentsMd(input: AgentsInput): string {
@@ -40,6 +44,10 @@ export function renderAgentsMd(input: AgentsInput): string {
     UI_LIBRARY: uiLibraryLabelFor(input.uiLibrary),
     DATABASE: input.database,
     ARCHITECTURE: input.architecture,
+    INTERNAL_LANGUAGE: input.internalLanguage ?? 'en',
+    EXTERNAL_LANGUAGE: input.externalLanguage ?? 'pt-BR',
+    REFERENCE_SYSTEM: input.referenceSystem ?? 'nenhum',
+    PARITY_DOCUMENT: input.parityDocument ?? 'nenhum',
   };
   return template.replace(/\{\{([A-Z0-9_]+)\}\}/g, (match, key: string) => {
     return replacements[key] ?? match;

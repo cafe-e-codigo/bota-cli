@@ -68,6 +68,7 @@ export function buildSelection(
   stack: StackSelection,
   projectType: ProjectTypeId = 'api',
   extras: ExtraId[] = [],
+  database: string = 'none',
 ): SelectedComponents {
   const skills = new Set(coreSkills);
   const stackSkills = new Set<string>();
@@ -102,6 +103,18 @@ export function buildSelection(
 
   if (projectType === 'cli' || projectType === 'lib') {
     agents.add('fullstack-developer');
+  }
+
+  if (
+    extras.includes('docker') ||
+    extras.includes('ci') ||
+    extras.includes('integration-tests')
+  ) {
+    agents.add('devops-engineer');
+    stackSkills.add('software-supply-chain-security');
+  }
+  if (database !== 'none') {
+    agents.add('dba-specialist');
   }
 
   if (extras.includes('integration-tests')) {

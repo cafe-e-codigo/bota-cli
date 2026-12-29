@@ -13,6 +13,8 @@ Use este mapa para escolher o papel/agente adequado. O agente só executa dentro
 | Revisor | `project-reviewer` | revisão independente de mudanças e código |
 | QA | `qa-testing-specialist` | estratégia de testes, casos de borda e validação de aceite |
 | Segurança | `security-architect` | threat model, controles e revisão de segurança |
+| DevOps | `devops-engineer` | CI/CD, containers, infraestrutura, observabilidade e entrega segura |
+| Banco de dados | `dba-specialist` | schema, migrations, índices, planos de consulta e backup/restore |
 | Documentação | `documenter` | docs, ADRs, guias e mudanças de API |
 
 ## Regras de roteamento

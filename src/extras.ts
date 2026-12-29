@@ -777,10 +777,12 @@ function writeWorkspaceFiles(
   }
 
   const rootPackagePath = path.join(projectDir, 'package.json');
+  const contractsName = contractsPackageName(config.name);
   const defaultScripts = {
-    build: 'pnpm -r --if-present build',
-    test: 'pnpm -r --if-present test',
-    typecheck: 'pnpm -r --if-present typecheck',
+    'build:contracts': `pnpm --filter ${contractsName} build`,
+    build: 'pnpm build:contracts && pnpm -r --if-present build',
+    test: 'pnpm build:contracts && pnpm -r --if-present test',
+    typecheck: 'pnpm build:contracts && pnpm -r --if-present typecheck',
   };
   if (!fs.existsSync(rootPackagePath)) {
     write(

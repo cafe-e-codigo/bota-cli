@@ -198,6 +198,15 @@ test('doctor detecta git hooks desativados e --fix reativa', () => {
   try {
     const init = spawnSync('git', ['init', '--quiet'], { cwd: projectDir });
     assert.equal(init.status, 0);
+    assert.equal(spawnSync('git', ['add', '-A'], { cwd: projectDir }).status, 0);
+    assert.equal(
+      spawnSync(
+        'git',
+        ['-c', 'user.name=Teste', '-c', 'user.email=teste@example.com', 'commit', '--quiet', '-m', 'chore: init'],
+        { cwd: projectDir },
+      ).status,
+      0,
+    );
     const broken = doctorProject(projectDir);
     assert.equal(broken.ok, false);
     assert.ok(
@@ -211,6 +220,156 @@ test('doctor detecta git hooks desativados e --fix reativa', () => {
       encoding: 'utf8',
     });
     assert.equal((hooks.stdout ?? '').trim(), '.bota/kit/hooks');
+  } finally {
+    fs.rmSync(parentDir, { recursive: true, force: true });
+  }
+});
+
+test('doctor detecta artefatos do BOTA fora do Git e --adopt adiciona ao índice', () => {
+  const { parentDir, projectDir } = makeProject();
+  try {
+    assert.equal(spawnSync('git', ['init', '--quiet'], { cwd: projectDir }).status, 0);
+    assert.equal(
+      spawnSync('git', ['config', 'core.hooksPath', '.bota/kit/hooks'], {
+        cwd: projectDir,
+      }).status,
+      0,
+    );
+    fs.mkdirSync(path.join(projectDir, '.bota', 'tmp'), { recursive: true });
+    fs.writeFileSync(path.join(projectDir, '.bota', 'tmp', 'cache'), 'local\n');
+    fs.writeFileSync(path.join(projectDir, '.bota', 'finish-check.local.sh'), '#!/bin/sh\n');
+    fs.mkdirSync(path.join(projectDir, '.bota', 'brainstorm'), { recursive: true });
+    fs.writeFileSync(path.join(projectDir, '.bota', 'brainstorm', 'note.md'), 'rascunho\n');
+    fs.mkdirSync(path.join(projectDir, '.claude'), { recursive: true });
+    fs.writeFileSync(path.join(projectDir, '.claude', 'settings.local.json'), '{"secret":"x"}\n');
+    fs.mkdirSync(path.join(projectDir, '.github', 'workflows'), { recursive: true });
+    fs.writeFileSync(path.join(projectDir, '.github', 'workflows', 'deploy.yml'), 'name: deploy\n');
+    fs.mkdirSync(path.join(projectDir, '.opencode', 'agents'), { recursive: true });
+    fs.writeFileSync(path.join(projectDir, '.opencode', 'agents', 'custom.md'), '# custom\n');
+
+    const broken = doctorProject(projectDir);
+    assert.equal(broken.ok, false);
+    assert.ok(
+      broken.errors.some(
+        (error) =>
+          error.includes('Artefatos do BOTA fora do Git') &&
+          error.includes('.gitignore') &&
+          error.includes('AGENTS.md'),
+      ),
+      JSON.stringify(broken.errors),
+    );
+    for (const ignored of [
+      '.bota/tmp/cache',
+      '.bota/finish-check.local.sh',
+      '.bota/brainstorm/note.md',
+      '.claude/settings.local.json',
+      '.github/workflows/deploy.yml',
+      '.opencode/agents/custom.md',
+    ]) {
+      assert.equal(
+        broken.errors.some((error) => error.includes(ignored)),
+        false,
+        ignored,
+      );
+    }
+    assert.equal(
+      broken.errors.some((error) => error.includes('Artefatos do BOTA fora do Git')),
+      true,
+    );
+
+    const adopted = doctorProject(projectDir, { adopt: true });
+    assert.equal(adopted.ok, true, JSON.stringify(adopted));
+    assert.ok(adopted.fixed.some((item) => item.includes('.gitignore')));
+    const staged = spawnSync('git', ['diff', '--cached', '--name-only'], {
+      cwd: projectDir,
+      encoding: 'utf8',
+    });
+    assert.match(staged.stdout ?? '', /^\.gitignore$/m);
+    assert.match(staged.stdout ?? '', /^AGENTS\.md$/m);
+    assert.match(staged.stdout ?? '', /^\.bota\/project\.json$/m);
+    assert.match(staged.stdout ?? '', /^\.opencode\/agents\/backend-developer\.md$/m);
+    for (const ignored of [
+      '.bota/tmp/cache',
+      '.bota/finish-check.local.sh',
+      '.bota/brainstorm/note.md',
+      '.claude/settings.local.json',
+      '.github/workflows/deploy.yml',
+      '.opencode/agents/custom.md',
+    ]) {
+      const listed = spawnSync('git', ['ls-files', '--cached', '--', ignored], {
+        cwd: projectDir,
+        encoding: 'utf8',
+      });
+      assert.equal((listed.stdout ?? '').trim(), '', ignored);
+    }
+  } finally {
+    fs.rmSync(parentDir, { recursive: true, force: true });
+  }
+});
+
+test('doctor --fix --adopt adota artefatos gerados após o fix', () => {
+  const { parentDir, projectDir } = makeProject();
+  try {
+    fs.rmSync(path.join(projectDir, '.bota', 'kit', 'licenses', 'THIRD-PARTY-NOTICES.md'));
+    fs.writeFileSync(
+      path.join(projectDir, '.bota', 'kit', 'licenses', 'legacy-THIRD-PARTY-NOTICES.md'),
+      'legacy notices\n',
+    );
+    assert.equal(spawnSync('git', ['init', '--quiet'], { cwd: projectDir }).status, 0);
+    assert.equal(
+      spawnSync('git', ['config', 'core.hooksPath', '.bota/kit/hooks'], {
+        cwd: projectDir,
+      }).status,
+      0,
+    );
+    const result = doctorProject(projectDir, { fix: true, adopt: true });
+    assert.equal(result.ok, true, JSON.stringify(result));
+    assert.match(result.fixed.join('\n'), /Artefatos do BOTA adicionados ao Git/);
+    const staged = spawnSync('git', ['diff', '--cached', '--name-only'], {
+      cwd: projectDir,
+      encoding: 'utf8',
+    });
+    assert.match(
+      staged.stdout ?? '',
+      /^\.bota\/kit\/licenses\/THIRD-PARTY-NOTICES\.md$/m,
+    );
+  } finally {
+    fs.rmSync(parentDir, { recursive: true, force: true });
+  }
+});
+
+test('doctor avisa papéis ausentes para extras e banco no manifesto', () => {
+  const { parentDir, projectDir } = makeProject();
+  try {
+    const manifestPath = path.join(projectDir, '.bota', 'project.json');
+    const data = JSON.parse(fs.readFileSync(manifestPath, 'utf8')) as {
+      project: { extras: string[]; database: string };
+      components: { agents: string[] };
+    };
+    data.project.extras = ['docker', 'ci'];
+    data.project.database = 'postgres';
+    data.components.agents = data.components.agents.filter(
+      (agent) => agent !== 'devops-engineer' && agent !== 'dba-specialist',
+    );
+    fs.writeFileSync(manifestPath, `${JSON.stringify(data, null, 2)}\n`);
+    fs.writeFileSync(path.join(projectDir, 'docker-compose.yml'), 'services: {}\n');
+    fs.writeFileSync(path.join(projectDir, 'Dockerfile'), 'FROM scratch\n');
+    fs.writeFileSync(path.join(projectDir, '.env.example'), 'DATABASE_URL=\n');
+    fs.mkdirSync(path.join(projectDir, '.github', 'workflows'), { recursive: true });
+    fs.writeFileSync(
+      path.join(projectDir, '.github', 'workflows', 'ci.yml'),
+      'name: CI\n',
+    );
+
+    const result = doctorProject(projectDir);
+    assert.ok(
+      result.warnings.some((warning) => warning.includes('devops-engineer')),
+      JSON.stringify(result.warnings),
+    );
+    assert.ok(
+      result.warnings.some((warning) => warning.includes('dba-specialist')),
+      JSON.stringify(result.warnings),
+    );
   } finally {
     fs.rmSync(parentDir, { recursive: true, force: true });
   }

@@ -5,9 +5,15 @@ ROOT=$(CDPATH= cd -- "$(dirname -- "$0")/../../.." && pwd)
 cd "$ROOT"
 
 MODE="check"
-if [ "${1:-}" = "--fix" ]; then
-  MODE="fix"
-fi
+PROFILE="full"
+for arg in "$@"; do
+  case "$arg" in
+    --fix) MODE="fix" ;;
+    --quick) PROFILE="quick" ;;
+    --full) PROFILE="full" ;;
+    *) printf '\n[bota finish] BLOQUEADO: opção desconhecida: %s\n' "$arg" >&2; exit 1 ;;
+  esac
+done
 
 log() {
   printf '\n[bota finish] %s\n' "$*"
@@ -16,6 +22,10 @@ log() {
 block() {
   printf '\n[bota finish] BLOQUEADO: %s\n' "$*" >&2
   exit 1
+}
+
+now() {
+  date +%s
 }
 
 cleanup_registered_resources() {
@@ -32,13 +42,17 @@ cleanup_registered_resources() {
 }
 trap cleanup_registered_resources EXIT
 
+TOTAL_START=$(now)
+
 run_step() {
   label=$1
   shift
   log "$label: $*"
+  step_start=$(now)
   if ! "$@"; then
     block "$label falhou"
   fi
+  log "$label: concluído em $(( $(now) - step_start ))s"
 }
 
 run_in_dir() {
@@ -46,9 +60,11 @@ run_in_dir() {
   dir=$2
   shift 2
   log "$label: (cd $dir && $*)"
+  step_start=$(now)
   if ! (cd "$ROOT/$dir" && "$@"); then
     block "$label falhou em $dir"
   fi
+  log "$label: concluído em $(( $(now) - step_start ))s"
 }
 
 has_pkg_script() {
@@ -94,6 +110,42 @@ run_pkg_script_optional() {
   done
 }
 
+tree_hash() {
+  if command -v git >/dev/null 2>&1 && git rev-parse --is-inside-work-tree >/dev/null 2>&1; then
+    if git diff --quiet >/dev/null 2>&1; then
+      untracked=$(git ls-files --others --exclude-standard 2>/dev/null | grep -v '^\.bota/tmp/' || true)
+      if [ -z "$untracked" ]; then
+        git write-tree 2>/dev/null || true
+      fi
+    fi
+  fi
+}
+
+cache_file="$ROOT/.bota/tmp/verified-tree-$PROFILE"
+if [ "$MODE" != "fix" ]; then
+  CACHE_HASH=$(tree_hash)
+  if [ -n "$CACHE_HASH" ] && [ -f "$cache_file" ] && [ "$(cat "$cache_file")" = "$CACHE_HASH" ]; then
+    log "cache: árvore $CACHE_HASH já verificada em $PROFILE; pulando"
+    log "OK — finish check ($PROFILE) reutilizado do cache"
+    exit 0
+  fi
+fi
+
+is_docs_only() {
+  if ! command -v git >/dev/null 2>&1 || ! git rev-parse --verify HEAD >/dev/null 2>&1; then
+    return 1
+  fi
+  changed=$(git diff --name-only HEAD 2>/dev/null || true)
+  [ -n "$changed" ] || return 1
+  non_docs=$(printf '%s\n' "$changed" | grep -v -E '^(docs/|.*\.md$)' || true)
+  [ -z "$non_docs" ]
+}
+
+DOCS_ONLY=0
+if [ "$PROFILE" = "quick" ] && is_docs_only; then
+  DOCS_ONLY=1
+fi
+
 BOTA_BIN=${BOTA_BIN:-bota}
 if ! command -v "$BOTA_BIN" >/dev/null 2>&1 && [ ! -x "$BOTA_BIN" ]; then
   block "BOTA CLI não encontrado. Instale bota-cli ou defina BOTA_BIN=/caminho/do/bota"
@@ -132,78 +184,91 @@ fi
 
 run_step "doctor" "$BOTA_BIN" doctor "$ROOT"
 
-if [ -f package.json ]; then
-  PM=$(detect_pm)
-  if [ -z "$PM" ]; then
-    block "package.json presente mas nenhum gerenciador de pacotes foi encontrado"
+if [ "$DOCS_ONLY" = "1" ]; then
+  log "perfil quick: alteração apenas de documentação; pulando checks de código"
+else
+  if [ -f package.json ]; then
+    PM=$(detect_pm)
+    if [ -z "$PM" ]; then
+      block "package.json presente mas nenhum gerenciador de pacotes foi encontrado"
+    fi
+    if [ "$PROFILE" = "quick" ]; then
+      PKG_SCRIPTS="format:check lint typecheck test"
+    else
+      PKG_SCRIPTS="format:check lint typecheck test build"
+    fi
+    for script_name in $PKG_SCRIPTS; do
+      run_pkg_script_optional "$PM" "$script_name"
+    done
   fi
-  for script_name in format:check lint typecheck test build; do
-    run_pkg_script_optional "$PM" "$script_name"
-  done
-fi
 
-if [ -f go.mod ]; then
-  if ! command -v go >/dev/null 2>&1; then
-    block "go.mod presente mas go não está instalado"
+  if [ -f go.mod ]; then
+    if ! command -v go >/dev/null 2>&1; then
+      block "go.mod presente mas go não está instalado"
+    fi
+    if command -v gofmt >/dev/null 2>&1; then
+      go_files=$(find . -name '*.go' -not -path './vendor/*' -not -path './.git/*')
+      if [ -n "$go_files" ]; then
+        unformatted=$(gofmt -l $go_files)
+        if [ -n "$unformatted" ]; then
+          block "arquivos Go fora do padrão gofmt: $unformatted"
+        fi
+      fi
+    fi
+    run_step "go vet" go vet ./...
+    run_step "go test" go test ./...
+    if [ "$PROFILE" = "full" ]; then
+      run_step "go build" go build ./...
+    fi
   fi
-  if command -v gofmt >/dev/null 2>&1; then
-    go_files=$(find . -name '*.go' -not -path './vendor/*' -not -path './.git/*')
-    if [ -n "$go_files" ]; then
-      unformatted=$(gofmt -l $go_files)
-      if [ -n "$unformatted" ]; then
-        block "arquivos Go fora do padrão gofmt: $unformatted"
+
+  if [ -f Cargo.toml ]; then
+    if ! command -v cargo >/dev/null 2>&1; then
+      block "Cargo.toml presente mas cargo não está instalado"
+    fi
+    if cargo fmt --version >/dev/null 2>&1; then
+      run_step "cargo fmt --check" cargo fmt -- --check
+    fi
+    if cargo clippy --version >/dev/null 2>&1; then
+      run_step "cargo clippy" cargo clippy --all-targets -- -D warnings
+    fi
+    run_step "cargo test" cargo test
+    if [ "$PROFILE" = "full" ]; then
+      run_step "cargo build" cargo build
+    fi
+  fi
+
+  if [ -f pyproject.toml ]; then
+    if command -v uv >/dev/null 2>&1; then
+      if grep -q 'ruff' pyproject.toml; then
+        run_step "ruff check" uv run ruff check .
+      fi
+      if [ -f manage.py ]; then
+        run_step "django check" uv run python manage.py check
+      elif [ -f main.py ] && grep -q -i 'fastapi' pyproject.toml; then
+        run_step "fastapi import" uv run python -c "import main"
+      fi
+      if grep -q 'pytest' pyproject.toml; then
+        test_files=$(find . -path './.venv' -prune -o \( -name 'test_*.py' -o -name '*_test.py' \) -print)
+        if [ -n "$test_files" ]; then
+          run_step "pytest" uv run pytest
+        fi
       fi
     fi
   fi
-  run_step "go vet" go vet ./...
-  run_step "go test" go test ./...
-  run_step "go build" go build ./...
-fi
 
-if [ -f Cargo.toml ]; then
-  if ! command -v cargo >/dev/null 2>&1; then
-    block "Cargo.toml presente mas cargo não está instalado"
+  if [ -f composer.json ] && command -v composer >/dev/null 2>&1; then
+    run_step "composer validate" composer validate --no-check-publish
   fi
-  if cargo fmt --version >/dev/null 2>&1; then
-    run_step "cargo fmt --check" cargo fmt -- --check
+  if [ -f artisan ] && command -v php >/dev/null 2>&1; then
+    run_step "artisan test" php artisan test
   fi
-  if cargo clippy --version >/dev/null 2>&1; then
-    run_step "cargo clippy" cargo clippy --all-targets -- -D warnings
+  if [ -x vendor/bin/phpunit ]; then
+    run_step "phpunit" ./vendor/bin/phpunit
   fi
-  run_step "cargo test" cargo test
-  run_step "cargo build" cargo build
-fi
-
-if [ -f pyproject.toml ]; then
-  if command -v uv >/dev/null 2>&1; then
-    if grep -q 'ruff' pyproject.toml; then
-      run_step "ruff check" uv run ruff check .
-    fi
-    if [ -f manage.py ]; then
-      run_step "django check" uv run python manage.py check
-    elif [ -f main.py ] && grep -q -i 'fastapi' pyproject.toml; then
-      run_step "fastapi import" uv run python -c "import main"
-    fi
-    if grep -q 'pytest' pyproject.toml; then
-      test_files=$(find . -path './.venv' -prune -o \( -name 'test_*.py' -o -name '*_test.py' \) -print)
-      if [ -n "$test_files" ]; then
-        run_step "pytest" uv run pytest
-      fi
-    fi
+  if [ -f bin/phpunit ] && command -v php >/dev/null 2>&1; then
+    run_step "phpunit" php bin/phpunit
   fi
-fi
-
-if [ -f composer.json ] && command -v composer >/dev/null 2>&1; then
-  run_step "composer validate" composer validate --no-check-publish
-fi
-if [ -f artisan ] && command -v php >/dev/null 2>&1; then
-  run_step "artisan test" php artisan test
-fi
-if [ -x vendor/bin/phpunit ]; then
-  run_step "phpunit" ./vendor/bin/phpunit
-fi
-if [ -f bin/phpunit ] && command -v php >/dev/null 2>&1; then
-  run_step "phpunit" php bin/phpunit
 fi
 
 LOCAL_HOOK="$ROOT/.bota/finish-check.local.sh"
@@ -215,4 +280,15 @@ if [ -f "$LOCAL_HOOK" ]; then
   fi
 fi
 
-log "OK — finish check completo passou"
+FINAL_TREE_HASH=$(tree_hash)
+if [ -n "$FINAL_TREE_HASH" ]; then
+  mkdir -p "$ROOT/.bota/tmp"
+  printf '%s\n' "$FINAL_TREE_HASH" > "$cache_file"
+fi
+
+log "tempo total: $(( $(now) - TOTAL_START ))s"
+if [ "$PROFILE" = "quick" ]; then
+  log "OK — finish check quick passou"
+else
+  log "OK — finish check completo passou"
+fi

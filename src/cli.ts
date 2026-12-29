@@ -24,6 +24,10 @@ interface ParsedArgs {
 const VALUE_FLAGS = new Set([
   '--name',
   '--description',
+  '--internal-language',
+  '--external-language',
+  '--reference',
+  '--parity-doc',
   '--preset',
   '--stack',
   '--backend-stack',
@@ -91,7 +95,7 @@ Uso:
 
 Comandos:
   new        Abre o wizard (ou roda em modo não interativo) e instala o framework escolhido em staging antes de promover o projeto.
-  doctor [dir]  Verifica manifesto, kit, AGENTS.md, harnesses, symlinks, packageManager e extras; --fix sincroniza arquivos gerenciados e repara o que é seguro.
+  doctor [dir]  Verifica manifesto, kit, AGENTS.md, harnesses, symlinks, packageManager, extras e arquivos do BOTA fora do Git; --fix sincroniza arquivos gerenciados e repara o que é seguro; --adopt lista e adiciona ao Git os artefatos do BOTA ainda não rastreados.
   verify [dir]  Verifica o projeto sem alterar arquivos (somente leitura).
   add harness <id>  Adiciona um harness ao projeto existente.
   add extra <id>    Adiciona um extra ao projeto existente.
@@ -101,6 +105,10 @@ Comandos:
 Flags de new:
   --name <nome>          Nome do projeto
   --description <texto>  Descrição curta
+  --internal-language <idioma>  Idioma dos nomes internos (código), padrão en
+  --external-language <idioma>  Idioma do contrato externo (rotas, JSON, UI), padrão pt-BR
+  --reference <texto>    Sistema de referência/paridade, padrão nenhum
+  --parity-doc <texto>   Documento que manda em conflito de paridade, padrão nenhum
   --preset <nome>        api, web, fullstack ou cli; flags explícitas vencem o preset
   --type <api|web|monorepo|cli|lib|docs>  Estrutura do projeto; aceita backend (=api) e frontend (=web)
   --stack <chave>        Stack para app único. Ex.: ts::nest, php::laravel, ts::react, ts::nuxt
@@ -137,6 +145,7 @@ Exemplos:
   bota new --name demo-full --preset fullstack --yes --dry-run
   bota doctor
   bota doctor --fix
+  bota doctor --adopt
   bota add harness claude-code
   bota add extra docker
   bota upgrade
@@ -245,6 +254,7 @@ async function main(): Promise<void> {
     const targetDir = parsed.positionals[1] ?? process.cwd();
     const result = doctorProject(targetDir, {
       fix: command === 'doctor' && flags.has('--fix'),
+      adopt: command === 'doctor' && flags.has('--adopt'),
     });
     console.log(
       formatDoctorResult(result, {
@@ -310,6 +320,10 @@ async function main(): Promise<void> {
     }
     const name = values.get('--name');
     const description = values.get('--description');
+    const internalLanguage = values.get('--internal-language');
+    const externalLanguage = values.get('--external-language');
+    const referenceSystem = values.get('--reference');
+    const parityDocument = values.get('--parity-doc');
     const stack = values.get('--stack') ?? preset?.stack;
     const backendStack = values.get('--backend-stack') ?? preset?.backendStack;
     const frontendStack = values.get('--frontend-stack') ?? preset?.frontendStack;
@@ -442,6 +456,10 @@ async function main(): Promise<void> {
       dryRun,
       name,
       description,
+      internalLanguage,
+      externalLanguage,
+      referenceSystem,
+      parityDocument,
       stack,
       backendStack,
       frontendStack,

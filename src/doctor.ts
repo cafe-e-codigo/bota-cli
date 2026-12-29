@@ -31,6 +31,10 @@ interface ProjectManifest {
     stack?: string;
     database?: string;
     architecture?: string;
+    internalLanguage?: string;
+    externalLanguage?: string;
+    referenceSystem?: string;
+    parityDocument?: string;
     extras?: string[];
     harnesses?: string[];
     monorepo?: {
@@ -63,6 +67,90 @@ export interface DoctorResult {
 
 export interface DoctorOptions {
   fix?: boolean;
+  adopt?: boolean;
+}
+
+function untrackedBotaArtifacts(
+  root: string,
+  harnessIds: string[],
+  components: SelectedComponents,
+  extras: string[],
+): string[] {
+  const listed = spawnSync(
+    'git',
+    ['ls-files', '--others', '--exclude-standard', '-z'],
+    { cwd: root, encoding: 'utf8' },
+  );
+  if (listed.status !== 0) return [];
+  let commandFiles: string[] = [];
+  try {
+    commandFiles = fs
+      .readdirSync(path.join(root, '.bota', 'kit', 'commands'))
+      .filter((entry) => fs.statSync(path.join(root, '.bota', 'kit', 'commands', entry)).isFile());
+  } catch {
+    commandFiles = [];
+  }
+  const allowedPrefixes = new Set<string>(['.bota/kit/']);
+  const allowedExact = new Set<string>([
+    '.gitignore',
+    'AGENTS.md',
+    '.bota/project.json',
+    '.bota/harnesses.json',
+  ]);
+  if (harnessIds.includes('opencode')) {
+    for (const skill of components.skills) {
+      allowedPrefixes.add(`.opencode/skills/${skill}/`);
+      allowedExact.add(`.opencode/skills/${skill}`);
+    }
+    for (const agent of components.agents) {
+      allowedExact.add(`.opencode/agents/${agent}.md`);
+    }
+    for (const command of commandFiles) {
+      allowedExact.add(`.opencode/commands/${command}`);
+    }
+  }
+  if (harnessIds.includes('claude-code')) {
+    allowedExact.add('CLAUDE.md');
+    for (const skill of components.skills) {
+      allowedPrefixes.add(`.claude/skills/${skill}/`);
+      allowedExact.add(`.claude/skills/${skill}`);
+    }
+    for (const agent of components.agents) {
+      allowedExact.add(`.claude/agents/${agent}.md`);
+    }
+    for (const command of commandFiles) {
+      allowedExact.add(`.claude/commands/${command}`);
+    }
+  }
+  if (harnessIds.includes('antigravity')) {
+    allowedExact.add('.agents/rules/bota-core.md');
+    for (const agent of components.agents) {
+      allowedExact.add(`.agents/agents/${agent}.md`);
+    }
+  }
+  if (
+    harnessIds.some((id) => ['antigravity', 'codex', 'commandcode', 'deepcode'].includes(id))
+  ) {
+    for (const skill of components.skills) {
+      allowedPrefixes.add(`.agents/skills/${skill}/`);
+      allowedExact.add(`.agents/skills/${skill}`);
+    }
+  }
+  if (extras.includes('ci')) {
+    allowedExact.add('.github/workflows/ci.yml');
+  }
+  const isBotaArtifact = (file: string): boolean => {
+    if (file.startsWith('.bota/tmp/') || file === '.bota/finish-check.local.sh') {
+      return false;
+    }
+    if (allowedExact.has(file)) return true;
+    return [...allowedPrefixes].some((prefix) => file.startsWith(prefix));
+  };
+  return (listed.stdout ?? '')
+    .split('\0')
+    .filter(Boolean)
+    .filter(isBotaArtifact)
+    .sort();
 }
 
 function readJson<T>(filePath: string): T | null {
@@ -509,6 +597,10 @@ export function doctorProject(
           uiLibrary: (project.uiLibrary as UiLibraryId | undefined) ?? 'none',
           database: (project.database as DatabaseId | undefined) ?? 'none',
           architecture: (project.architecture as ArchitectureId | undefined) ?? 'simple',
+          internalLanguage: project.internalLanguage,
+          externalLanguage: project.externalLanguage,
+          referenceSystem: project.referenceSystem,
+          parityDocument: project.parityDocument,
         });
         if (expectedAgents !== agents) {
           errors.push('AGENTS.md desatualizado em relação ao BOTA (rode `bota upgrade`)');
@@ -604,6 +696,7 @@ export function doctorProject(
         'Git hooks do BOTA não ativados (core.hooksPath deve ser .bota/kit/hooks; rode `bota upgrade`)',
       );
     }
+
   }
 
   if (project.database && project.database !== 'none') {
@@ -659,6 +752,27 @@ export function doctorProject(
     errors.push('Extra integration-tests ativo mas tests/integration/README.md ausente');
   }
 
+  const devopsExtras = extras.filter((extra) =>
+    ['docker', 'ci', 'integration-tests'].includes(extra),
+  );
+  if (devopsExtras.length > 0 && !components.agents.includes('devops-engineer')) {
+    warnings.push(
+      `Extras sem papel responsável (${devopsExtras.join(', ')}): instale devops-engineer com \`bota upgrade\``,
+    );
+  }
+  if (
+    project.database &&
+    project.database !== 'none' &&
+    !components.agents.includes('dba-specialist')
+  ) {
+    warnings.push(
+      'Banco configurado sem papel responsável (dba-specialist): rode `bota upgrade`',
+    );
+  }
+  if (extras.includes('ui-ux') && !components.agents.some((agent) => agent === 'ui-designer' || agent === 'ux-designer')) {
+    warnings.push('Extra ui-ux sem papel responsável (ui-designer/ux-designer): rode `bota upgrade`');
+  }
+
   for (const pattern of manifest.recipe?.verify ?? []) {
     if (!matchesPattern(root, pattern)) {
       errors.push(`Arquivo de verificação ausente: ${pattern}`);
@@ -703,12 +817,47 @@ export function doctorProject(
       }
     }
     if (fixed.length > 0) {
-      const remaining = doctorProject(root, { fix: false });
+      const remaining = doctorProject(root, {
+        fix: false,
+        adopt: options.adopt,
+      });
       return {
         ...remaining,
         fixed: [...fixed, ...remaining.fixed],
       };
     }
+  }
+
+  if (fs.existsSync(path.join(root, '.git'))) {
+    const untracked = untrackedBotaArtifacts(
+      root,
+      harnessIds,
+      components,
+      extras,
+    );
+    if (untracked.length > 0) {
+      if (options.adopt) {
+        const added = spawnSync('git', ['add', '--', ...untracked], {
+          cwd: root,
+          encoding: 'utf8',
+        });
+        if (added.status !== 0) {
+          errors.push(
+            `Falha ao adicionar artefatos do BOTA ao Git: ${(added.stderr ?? '').trim()}`,
+          );
+        } else {
+          fixed.push(
+            `Artefatos do BOTA adicionados ao Git: ${untracked.join(', ')}`,
+          );
+        }
+      } else {
+        errors.push(
+          `Artefatos do BOTA fora do Git: ${untracked.join(', ')} (rode \`bota doctor --adopt\`)`,
+        );
+      }
+    }
+  } else if (options.adopt) {
+    errors.push('Repositório Git ausente; inicialize o repositório antes de usar --adopt');
   }
 
   return {

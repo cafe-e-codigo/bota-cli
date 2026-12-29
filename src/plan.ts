@@ -63,6 +63,10 @@ export interface NewPlan {
     stackKey: string;
     stack: string;
     gitInit: boolean;
+    internalLanguage: string;
+    externalLanguage: string;
+    referenceSystem: string;
+    parityDocument: string;
   };
   apps?: PlanApp[];
   recipe: {
@@ -88,6 +92,10 @@ export interface PlanInput {
   extras?: ExtraId[];
   harnesses?: string[];
   gitInit: boolean;
+  internalLanguage?: string;
+  externalLanguage?: string;
+  referenceSystem?: string;
+  parityDocument?: string;
 }
 
 export interface BuiltApp {
@@ -154,6 +162,10 @@ export function buildNewPlan(input: PlanInput): BuiltPlan {
   const database: DatabaseId = input.database ?? 'none';
   const architecture: ArchitectureId = input.architecture ?? 'clean';
   const extras: ExtraId[] = input.extras ?? [];
+  const internalLanguage = input.internalLanguage ?? 'en';
+  const externalLanguage = input.externalLanguage ?? 'pt-BR';
+  const referenceSystem = input.referenceSystem ?? 'nenhum';
+  const parityDocument = input.parityDocument ?? 'nenhum';
 
   if (projectType === 'monorepo') {
     if (!input.backendStack || !input.frontendStack) {
@@ -167,8 +179,8 @@ export function buildNewPlan(input: PlanInput): BuiltPlan {
     const webRecipe = getInstallRecipe(webStack);
     const recipeExtras = extras.filter((extra) => extra !== 'docker');
 
-    const apiComponents = buildSelection(apiStack, 'api', extras);
-    const webComponents = buildSelection(webStack, 'web', extras);
+    const apiComponents = buildSelection(apiStack, 'api', extras, database);
+    const webComponents = buildSelection(webStack, 'web', extras, 'none');
 
     if (uiLibrary !== 'none') {
       if (styling !== 'tailwind') {
@@ -267,6 +279,10 @@ export function buildNewPlan(input: PlanInput): BuiltPlan {
         stackKey: input.backendStack,
         stack: `apps/api: ${apiLabel} | apps/web: ${webLabel}`,
         gitInit: input.gitInit,
+        internalLanguage,
+        externalLanguage,
+        referenceSystem,
+        parityDocument,
       },
       apps,
       recipe: {
@@ -330,7 +346,7 @@ export function buildNewPlan(input: PlanInput): BuiltPlan {
     extras,
   };
 
-  const components = buildSelection(stack, projectType, extras);
+  const components = buildSelection(stack, projectType, extras, database);
   const commands = [
     ...recipe.buildCommands(context),
     ...(recipe.postConfigure?.(context) ?? []),
@@ -362,6 +378,10 @@ export function buildNewPlan(input: PlanInput): BuiltPlan {
       stackKey: input.stackKey,
       stack: stackLabelFor(stack),
       gitInit: input.gitInit,
+      internalLanguage,
+      externalLanguage,
+      referenceSystem,
+      parityDocument,
     },
     recipe: {
       tools: recipe.tools,

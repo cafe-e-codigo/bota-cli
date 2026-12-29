@@ -1,4 +1,4 @@
 #!/bin/sh
 set -eu
 ROOT=$(git rev-parse --show-toplevel)
-exec "$ROOT/.bota/kit/scripts/finish-check.sh"
+exec "$ROOT/.bota/kit/scripts/finish-check.sh" --quick

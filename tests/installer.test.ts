@@ -105,6 +105,10 @@ test('instalação bem-sucedida cria overlay e registra componentes', () => {
     assert.equal(result.projectDir, projectDir);
     assert.equal(fs.existsSync(path.join(projectDir, 'package.json')), true);
     assert.equal(fs.existsSync(path.join(projectDir, 'AGENTS.md')), true);
+    const agentsMd = fs.readFileSync(path.join(projectDir, 'AGENTS.md'), 'utf8');
+    assert.match(agentsMd, /Idioma dos nomes internos \(código\): en/);
+    assert.match(agentsMd, /Idioma do contrato externo \(rotas, JSON, UI\): pt-BR/);
+    assert.match(agentsMd, /Sistema de referência\/paridade: nenhum/);
     assert.equal(fs.existsSync(path.join(projectDir, '.bota', 'project.json')), true);
     assert.equal(
       fs.existsSync(path.join(projectDir, '.bota', 'kit', 'guardrails', 'planning-mode.md')),
@@ -347,6 +351,30 @@ test('git init opcional cria repositório no projeto final', () => {
     });
     assert.equal(hooksPath.status, 0);
     assert.equal((hooksPath.stdout ?? '').trim(), '.bota/kit/hooks');
+
+    const log = spawnSync('git', ['log', '-1', '--pretty=%s'], {
+      cwd: path.join(parentDir, 'demo-git'),
+      encoding: 'utf8',
+    });
+    assert.equal(log.status, 0);
+    assert.equal((log.stdout ?? '').trim(), 'chore: bootstrap BOTA');
+
+    const status = spawnSync('git', ['status', '--porcelain'], {
+      cwd: path.join(parentDir, 'demo-git'),
+      encoding: 'utf8',
+    });
+    assert.equal(status.status, 0);
+    assert.equal((status.stdout ?? '').trim(), '');
+
+    const tracked = spawnSync('git', ['ls-files'], {
+      cwd: path.join(parentDir, 'demo-git'),
+      encoding: 'utf8',
+    });
+    assert.equal(tracked.status, 0);
+    assert.match(tracked.stdout ?? '', /^\.gitignore$/m);
+    assert.match(tracked.stdout ?? '', /^AGENTS\.md$/m);
+    assert.match(tracked.stdout ?? '', /^\.bota\/kit\/hooks\/pre-commit$/m);
+    assert.match(tracked.stdout ?? '', /^\.bota\/project\.json$/m);
   } finally {
     fs.rmSync(parentDir, { recursive: true, force: true });
   }
