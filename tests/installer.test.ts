@@ -334,6 +334,17 @@ test('destino existente é recusado antes de executar receita', () => {
 
 test('git init opcional cria repositório no projeto final', () => {
   const parentDir = makeTempParent();
+  const gitEnv = {
+    GIT_AUTHOR_NAME: 'Teste',
+    GIT_AUTHOR_EMAIL: 'teste@example.com',
+    GIT_COMMITTER_NAME: 'Teste',
+    GIT_COMMITTER_EMAIL: 'teste@example.com',
+  };
+  const previousEnv = new Map<string, string | undefined>();
+  for (const [key, value] of Object.entries(gitEnv)) {
+    previousEnv.set(key, process.env[key]);
+    process.env[key] = value;
+  }
   try {
     installProject(
       {
@@ -376,6 +387,10 @@ test('git init opcional cria repositório no projeto final', () => {
     assert.match(tracked.stdout ?? '', /^\.bota\/kit\/hooks\/pre-commit$/m);
     assert.match(tracked.stdout ?? '', /^\.bota\/project\.json$/m);
   } finally {
+    for (const [key, value] of previousEnv) {
+      if (value === undefined) delete process.env[key];
+      else process.env[key] = value;
+    }
     fs.rmSync(parentDir, { recursive: true, force: true });
   }
 });
